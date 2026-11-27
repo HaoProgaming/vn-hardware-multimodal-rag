@@ -21,6 +21,7 @@ import time
 from typing import Any, Callable
 import unicodedata
 
+from src.app.hardware_kb import ExpertPlaybookEngine, PlaybookEntry, fold_vi
 from src.inference.baseline_pipelines import (
     STRICT_REFUSAL_TEXT,
     _approx_token_count,
@@ -31,11 +32,7 @@ from src.inference.baseline_pipelines import (
 from src.retrieval.hybrid_retriever import HybridRetriever, RetrievedChunk
 
 
-def _fold(text: str) -> str:
-    """Lowercases and strips Vietnamese diacritics for robust keyword matching."""
-    nfc = unicodedata.normalize("NFC", text).lower().replace("đ", "d")
-    decomposed = unicodedata.normalize("NFD", nfc)
-    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+_fold = fold_vi
 
 
 _NON_HARDWARE_OOD_PATTERNS: tuple[str, ...] = (
@@ -110,6 +107,40 @@ _HARDWARE_DOMAIN_HINTS: tuple[str, ...] = (
     "raspberry",
     "arduino",
     "stm32",
+    "keo tan nhiet",
+    "khong len hinh",
+    "quat quay",
+    "ez debug",
+    "cam day man hinh",
+    "man hinh",
+    "hdmi",
+    "displayport",
+    "bios",
+    "driver",
+    "windows",
+    "airflow",
+    "ap suat duong",
+    "2nd-hand",
+    "linh kien cu",
+    "ngan sach",
+    "tu lap",
+    "tua vit",
+    "standoff",
+    "daisy chain",
+    "bsod",
+    "man hinh xanh",
+    "qua nhiet",
+    "throttling",
+    "dual channel",
+    "undervolt",
+    "fan curve",
+    "ve sinh pc",
+    "sap nguon",
+    "o dia",
+    "o cung",
+    "nang cap",
+    "80 plus",
+    "radiator",
 )
 
 _KNOWN_BRANDS: tuple[str, ...] = (
@@ -645,6 +676,7 @@ class SmartHardwareAdvisor:
         self.retriever = retriever
         self.catalog = HardwareCatalogIndex.from_retriever(retriever)
         self.memory = ConversationMemory()
+        self.playbook = ExpertPlaybookEngine()
 
     @staticmethod
     def _is_non_hardware_ood(query_text: str) -> bool:
@@ -741,7 +773,10 @@ class SmartHardwareAdvisor:
 
         # 1. Tier inference
         tier = "mid"
-        if any(k in q_fold for k in ("4k", "cao cap", "flagship", "ai", "render", "100tr", "80tr", "70tr", "50tr", "tot nhat", "manh nhat")):
+        if (
+            any(k in q_fold for k in ("4k", "cao cap", "flagship", "render", "100tr", "80tr", "70tr", "50tr", "tot nhat", "manh nhat", "deep learning"))
+            or re.search(r"\bai\b", q_fold)
+        ):
             tier = "high"
         elif any(k in q_fold for k in ("gia re", "tiet kiem", "van phong", "1080p", "15tr", "20tr", "pho thong", "sinh vien")):
             tier = "entry"
@@ -923,6 +958,18 @@ class SmartHardwareAdvisor:
             for k in ("cach build", "huong dan", "cac buoc", "quy trinh", "nguyen tac")
         )
         parts: list[str] = []
+        if any(k in q_fold for k in ("ngan sach", "phan bo", "chia tien", "ty le")):
+            budget_entry = next((e for e in self.playbook.entries if e.entry_id == "budget_allocation"), None)
+            if budget_entry is not None:
+                parts.append(f"### {budget_entry.title}")
+                parts.append(budget_entry.answer)
+
+        if any(k in q_fold for k in ("nghen co chai", "bottleneck")):
+            bn_entry = next((e for e in self.playbook.entries if e.entry_id == "bottleneck_explained"), None)
+            if bn_entry is not None:
+                parts.append(f"### {bn_entry.title}")
+                parts.append(bn_entry.answer)
+
         if is_how_to:
             parts.append("### Quy trình 7 bước build một bộ PC chuẩn kỹ thuật (không nghẽn, tương thích 100%)")
             parts.append(
@@ -958,9 +1005,8 @@ class SmartHardwareAdvisor:
             prompt = (
                 f"Người dùng hỏi: {query_text}\n\n"
                 f"Cấu hình 8 linh kiện đã kiểm tra tương thích 5/5 từ kho dữ liệu:\n{summary_ctx}\n\n"
-                "Hãy viết thêm 3-4 gạch đầu dòng ngắn gọn bằng tiếng Việt nhận xét về hiệu năng thực tế "
-                "(độ phân giải game phù hợp, lưu ý khi lắp đặt hoặc gợi ý nâng cấp/hạ cấp linh kiện nếu cần). "
-                "Không lặp lại toàn bộ bảng thông số."
+                "Hãy viết thêm 2-3 gạch đầu dòng ngắn gọn bằng tiếng Việt nhận xét về hiệu năng chơi game/làm việc "
+                "của cặp CPU + GPU trên và 1 lưu ý khi lắp đặt. Tuyệt đối KHÔNG viết lại bảng hay chia lại phần trăm ngân sách."
             )
             try:
                 note = llm_callable(_CONSULTANT_SYSTEM_PROMPT, prompt, 260).strip()
@@ -1383,7 +1429,7 @@ class SmartHardwareAdvisor:
         return None
 
     # ------------------------------------------------------------------
-    # Intent 4: Broad Hardware Knowledge & Conceptual Q&A
+    # Intent 4: Expert Playbook + Broad Hardware Consultant Q&A
     # ------------------------------------------------------------------
     def _handle_hardware_knowledge_qa(
         self,
@@ -1393,11 +1439,56 @@ class SmartHardwareAdvisor:
         t0: float,
     ) -> dict[str, Any] | None:
         q_fold = _fold(query_text)
+        playbook_hits = self.playbook.match(query_text, max_hits=2)
+
+        if playbook_hits:
+            matched_entries = [entry for entry, _ in playbook_hits]
+            retrieved, _ = self.retriever.retrieve(query_text, mode="hybrid_rerank", top_n=4)
+
+            # Filter reference citations relevant to the consulting topic categories
+            rel_cats = {cat for e in matched_entries for cat in e.related_categories}
+            cat_cites = [c for c in retrieved if not rel_cats or c.category in rel_cats][:3]
+            if not cat_cites:
+                cat_cites = retrieved[:2]
+
+            sections: list[str] = []
+            for idx, entry in enumerate(matched_entries):
+                if len(matched_entries) > 1 or len(entry.answer.splitlines()) >= 2:
+                    sections.append(f"### {entry.title}")
+                sections.append(entry.answer)
+                if idx + 1 < len(matched_entries):
+                    sections.append("")
+
+            follow_ups: list[str] = []
+            for entry in matched_entries:
+                for fu in entry.follow_ups:
+                    if fu not in follow_ups:
+                        follow_ups.append(fu)
+                    if len(follow_ups) >= 3:
+                        break
+                if len(follow_ups) >= 3:
+                    break
+
+            res = self._wrap_response(
+                answer="\n".join(sections),
+                citations=cat_cites,
+                suggestions=follow_ups,
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                mode=mode,
+                model_name="smart_expert_consultant",
+            )
+            res["_memory"] = {
+                "intent": "EXPERT_CONSULT",
+                "focus_series": matched_entries[0].entry_id,
+                "focus_category": matched_entries[0].related_categories[0] if matched_entries[0].related_categories else "",
+            }
+            return res
+
         has_hw = any(hw in q_fold for hw in _HARDWARE_DOMAIN_HINTS)
         if not has_hw:
             return None
 
-        # Only trigger conceptual QA for open/advisory/explanatory questions (keep single-SKU spec lookups in strict RAG!)
+        # Only trigger open consultant fallback for advisory/explanatory/troubleshooting questions
         is_conceptual = any(
             k in q_fold
             for k in (
@@ -1417,9 +1508,14 @@ class SmartHardwareAdvisor:
                 "uu nhuoc diem",
                 "nghen co chai",
                 "bottleneck",
-                "co can thiet",
-                "bao nhieu vram",
+                "co can ",
+                "bao nhieu",
                 "phan biet",
+                "khong len",
+                "xu ly",
+                "kiem tra",
+                "loi ",
+                "huong nao",
                 "vs",
             )
         )
@@ -1432,7 +1528,7 @@ class SmartHardwareAdvisor:
             prompt = (
                 f"Tài liệu tham chiếu liên quan từ kho dữ liệu phần cứng:\n{ctx}\n\n"
                 f"Câu hỏi tư vấn của người dùng: {query_text}\n\n"
-                "Hãy giải thích rõ ràng, sâu sắc và dễ hiểu cho người dùng."
+                "Hãy giải thích rõ ràng, sâu sắc và dễ hiểu như một chuyên gia tư vấn PC."
             )
             try:
                 ans = llm_callable(_CONSULTANT_SYSTEM_PROMPT, prompt, 640).strip()
@@ -1441,9 +1537,9 @@ class SmartHardwareAdvisor:
                         answer=ans,
                         citations=retrieved[:4],
                         suggestions=[
-                            "Tư vấn build bộ PC cân đối theo công nghệ này",
-                            "Liệt kê các linh kiện hỗ trợ chuẩn này trong kho dữ liệu",
-                            "Kiểm tra tương thích với linh kiện bạn đang có",
+                            "Phân bổ ngân sách và cách build bộ PC hoàn chỉnh",
+                            "Cần lưu ý tương thích gì trước khi chốt mua linh kiện?",
+                            "Sau khi cài Windows xong cần làm những bước nào?",
                         ],
                         latency_ms=(time.perf_counter() - t0) * 1000.0,
                         mode=mode,
@@ -1453,30 +1549,13 @@ class SmartHardwareAdvisor:
                 pass
 
         # Deterministic offline structured knowledge synthesis
-        advice_blocks: list[str] = ["### Giải đáp kỹ thuật phần cứng"]
-        if "pcie 5" in q_fold or "pcie 4" in q_fold:
-            advice_blocks.append(
-                "- **Băng thông gấp đôi**: PCIe 5.0 đạt tốc độ truyền tải ~32 GT/s mỗi lane (tức ~64 GB/s trên khe x16 một chiều, ~14.000–14.800 MB/s trên SSD NVMe x4), gấp đôi PCIe 4.0 (~7.000–7.500 MB/s trên SSD NVMe x4).\n"
-                "- **Khả năng tương thích ngược**: Card đồ họa PCIe 5.0 (như RTX 5090/5080) và SSD PCIe 5.0 đều cắm được vào khe PCIe 4.0 (chạy ở băng thông PCIe 4.0), và ngược lại.\n"
-                "- **Khuyến nghị thực tế**: Gaming thông thường chưa tạo khác biệt lớn giữa SSD PCIe 4.0 và 5.0, nhưng SSD PCIe 5.0 rất hữu ích cho dựng phim 8K, xử lý dataset AI lớn hoặc workstation nặng."
-            )
-        elif "ddr5" in q_fold or "ddr4" in q_fold:
-            advice_blocks.append(
-                "- **Khác biệt vật lý (Không lắp lẫn được)**: Rãnh khóa và sơ đồ chân DDR4 vs DDR5 khác nhau; Mainboard hỗ trợ chuẩn nào chỉ cắm được đúng chuẩn đó.\n"
-                "- **Băng thông & Kênh nội bộ**: DDR5 chạy xung mặc định từ 4800–6400+ MHz (CUDIMM tới 8000–9200+ MT/s trên Z890), tích hợp PMIC quản lý điện trực tiếp trên thanh RAM và 2 sub-channel 32-bit độc lập.\n"
-                "- **Khi nào chọn loại nào**: Build máy mới với Intel Core Ultra (LGA1851) hoặc AMD AM5 bắt buộc dùng **DDR5**; hệ thống tối ưu chi phí với LGA1700/AM4 có thể tận dụng **DDR4**."
-            )
-        elif "12v-2x6" in q_fold or "12vhpwr" in q_fold or "atx 3" in q_fold:
-            advice_blocks.append(
-                "- **12V-2x6** là phiên bản cải tiến của đầu nguồn 16-pin **12VHPWR** (nằm trong chuẩn **ATX 3.1 / PCIe 5.1**), với chân đồng cấp nguồn dài hơn và chân tín hiệu sense thụt ngắn lại — nếu cắm chưa khít, card sẽ tự ngắt nguồn để chống chảy giắc.\n"
-                "- **Công suất chịu tải**: Một sợi cáp 12V-2x6 chuẩn cấp tới **600W**, giúp nối trực tiếp vào RTX 4070 SUPER / 4080 / 4090 / 5070 / 5080 / 5090 mà không cần dây chuyển rườm rà.\n"
-                "- **Lưu ý an toàn**: Luôn ấn thẳng giắc đến khi nghe tiếng khóa *tách* và giữ dây thẳng ít nhất 35mm trước khi uốn cong."
-            )
-        else:
-            advice_blocks.append(
-                "- Khi lựa chọn và phối ghép linh kiện PC, yếu tố quan trọng nhất là **tương thích giao tiếp** (Socket CPU ↔ Mainboard, chuẩn DDR4/DDR5, khe PCIe/M.2) và **dư địa công suất + kích thước** (PSU ATX 3.0/3.1 dư 25–35% tải đỉnh, Case dài hơn GPU tối thiểu 15mm)."
-            )
-
+        advice_blocks: list[str] = [
+            "### Tư vấn kỹ thuật phần cứng",
+            "- Khi chọn mua và lắp ráp PC, bạn nên đối chiếu kỹ **3 vòng kiểm tra**: "
+            "(1) **Tương thích giao tiếp** (Socket CPU ↔ Mainboard, chuẩn RAM DDR4/DDR5, khe PCIe/M.2), "
+            "(2) **Công suất & giắc cấp điện** (`TDP(CPU+GPU) + 150–250W` dự phòng với PSU 80 Plus Bronze/Gold, cắm khít dây `12V-2x6` nếu là GPU đời mới), và "
+            "(3) **Không gian & tản nhiệt** (Case dài hơn GPU ít nhất 15mm, chiều cao tản khí vừa nắp kính, luồng gió hút trước – thổi sau/nóc).",
+        ]
         if retrieved:
             advice_blocks.append("\n### Sản phẩm tham chiếu liên quan trong kho dữ liệu")
             for c in retrieved[:3]:
@@ -1486,9 +1565,9 @@ class SmartHardwareAdvisor:
             answer="\n".join(advice_blocks),
             citations=retrieved[:4],
             suggestions=[
-                "Build giúp tôi bộ PC áp dụng chuẩn mới nhất",
-                "Liệt kê các sản phẩm liên quan trong kho dữ liệu",
-                "Kiểm tra tương thích linh kiện bạn đang định mua",
+                "Phân bổ ngân sách cho từng linh kiện như thế nào?",
+                "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+                "Hướng dẫn cách build một máy theo cấu hình chuẩn",
             ],
             latency_ms=(time.perf_counter() - t0) * 1000.0,
             mode=mode,
@@ -1505,12 +1584,34 @@ class SmartHardwareAdvisor:
         mode: str = "local_verify",
         llm_callable: Callable[[str, str, int], str] | None = None,
     ) -> dict[str, Any] | None:
-        """Intercepts multi-product, build-PC, compatibility & follow-up queries cleanly."""
+        """Intercepts multi-product, build-PC, compatibility, expert playbooks & follow-up queries cleanly."""
         t0 = time.perf_counter()
         if not query_text or not query_text.strip():
             return None
         if self._is_non_hardware_ood(query_text):
             return None
+
+        if self.playbook.is_greeting_or_intro(query_text):
+            welcome_ans = (
+                "Chào bạn! Mình là **Chuyên gia Tư vấn Phần cứng PC & Linh kiện Máy tính** với kho dữ liệu **1.650 sản phẩm chính hãng**.\n\n"
+                "Mình có thể hỗ trợ bạn từ A–Z như một kỹ thuật viên thực thụ:\n"
+                "- **Lên cấu hình & phân bổ ngân sách**: Gợi ý dàn PC 8 món đồng bộ (Intel Core Ultra / AMD Ryzen, RTX 30/40/50 Series), giải thích *nghẽn cổ chai*, kinh nghiệm chọn đồ mới vs 2nd-hand.\n"
+                "- **Kiểm tra độ tương thích & nguồn điện**: Đối chiếu Socket, Chipset, DDR4/DDR5, chiều dài GPU/Case, tính công suất PSU & chuẩn dây `12V-2x6`.\n"
+                "- **Tản nhiệt, lắp ráp & sửa lỗi**: So sánh tản khí vs AIO, luồng gió Case, hướng dẫn lắp máy, xử lý lỗi quạt quay nhưng không lên hình (`EZ Debug LED`) và tối ưu sau khi cài Windows.\n"
+                "- **Tra cứu & đọc ảnh tem nhãn**: Đếm/so sánh biến thể (`5090 có mấy loại`, `3060 có mấy loại`) hoặc nhận diện linh kiện trực tiếp qua ảnh bạn gửi lên."
+            )
+            return self._wrap_response(
+                answer=welcome_ans,
+                citations=[],
+                suggestions=[
+                    "Phân bổ ngân sách cho từng linh kiện như thế nào?",
+                    "Hướng dẫn cách build một máy theo cấu hình chuẩn",
+                    "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+                ],
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                mode=mode,
+                model_name="smart_expert_consultant",
+            )
 
         follow_up = self.memory.resolve_follow_up(session_id, query_text)
         effective_q = query_text

@@ -318,6 +318,50 @@ class TestSmartHardwareAdvisor(unittest.TestCase):
             svc.close()
 
 
+class TestExpertHardwarePlaybook(unittest.TestCase):
+    def test_all_real_world_consulting_pillars(self) -> None:
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None)
+        try:
+            cases = [
+                ("Phân bổ ngân sách cho từng linh kiện như thế nào?", ("40–50%", "20–25%")),
+                ('"Nghẽn cổ chai" (Bottleneck) là gì và có đáng lo không?', ("Nghẽn cổ chai", "cùng phân khúc")),
+                ("Nên mua linh kiện mới hay linh kiện cũ (2nd-hand)?", ("PSU", "2nd-hand")),
+                ("Làm sao biết CPU có lắp vừa Mainboard không?", ("Socket", "Chipset", "BIOS")),
+                ("RAM DDR4 và DDR5 có lắp lẫn được không?", ("Không thể lắp lẫn", "điện áp")),
+                ("Làm sao chắc chắn GPU và tản nhiệt lắp vừa vỏ case?", ("Max GPU Length", "ATX")),
+                ("Cần bộ nguồn (PSU) công suất bao nhiêu là đủ?", ("150–250W", "80 Plus")),
+                (
+                    "Nên dùng tản nhiệt khí hay tản nhiệt nước (AIO) và lắp quạt vỏ case theo hướng nào?",
+                    ("tháp đôi", "AIO", "áp suất dương"),
+                ),
+                ("Có cần mua thêm keo tản nhiệt rời không?", ("đi kèm sẵn", "nilon")),
+                ("Tự lắp PC có khó không và cần dụng cụ gì?", ("tua-vít", "ngàm khóa")),
+                ("Cắm dây màn hình vào Mainboard hay Card đồ họa?", ("Card đồ họa rời", "DisplayPort")),
+                ("Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?", ("EZ Debug LED", "DRAM")),
+                ("Sau khi cài Windows xong cần làm những bước nào?", ("XMP", "EXPO", "Driver")),
+                ("Xin chào, bạn hỗ trợ được gì?", ("1.650", "tương thích")),
+            ]
+            for query, expected_terms in cases:
+                res = svc.public_chat(query_text=query, session_id="playbook-test")
+                ans = res["answer"]
+                for term in expected_terms:
+                    self.assertIn(term, ans, f"Missing '{term}' for query: {query}")
+                self.assertGreaterEqual(len(res.get("suggestions", [])), 2)
+
+            # Compound budget + build query covers BOTH budget & 8-part build
+            compound = svc.public_chat(
+                query_text="Phân bổ ngân sách thế nào và cách build một máy PC chuẩn với RTX 3060?"
+            )
+            self.assertIn("40–50%", compound["answer"])
+            self.assertIn("5/5 Đạt", compound["answer"])
+
+            # Non-hardware OOD must still be refused cleanly
+            ood = svc.public_chat(query_text="Cách nấu phở bò ngon nhất?")
+            self.assertIn("chưa có thông tin chính xác", ood["answer"].lower())
+        finally:
+            svc.close()
+
+
 class TestPackagingAndThesisChapters(unittest.TestCase):
     def test_thesis_chapters_defense_and_requirements(self) -> None:
         self.assertTrue((PROJECT_ROOT / "requirements.txt").is_file())

@@ -1,0 +1,1079 @@
+"""7-Pillar Expert PC Hardware & Edge-AI Consulting Playbook.
+
+Covers 36 real-world hardware scenarios in natural, authoritative Vietnamese:
+1. Lên cấu hình & Ngân sách (Budget Allocation, Bottleneck, 2nd-hand, VRAM, Platform, Upgrade)
+2. Độ tương thích & Điện nguồn (Socket/Chipset, DDR4 vs DDR5, Dual-Channel, Case Clearance, PSU, ATX 3.1, PCIe/NVMe)
+3. Tản nhiệt & Luồng gió (Air vs AIO, Airflow Pressure, Thermal Paste, Radiator Mount, Thermal Throttling)
+4. Lắp ráp & Khởi động lần đầu (DIY Tools, Monitor Port, Standoffs, Power Cables, GPU Sag, First Boot POST)
+5. Chẩn đoán Lỗi Khởi động & Sự cố (EZ Debug No Display, No Power, DDR5 Training, Load Shutdown, SSD GPT, BSOD XMP)
+6. Cài Windows, Tối ưu BIOS & Bảo dưỡng (Post-Windows, BIOS Flash, Undervolt/Fan Curve, Cleaning)
+7. Phần cứng Nhúng & Edge AI (IoT 3.3V/5V Safety, Jetson Orin Nano vs RTX GPU)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+import unicodedata
+
+
+def fold_vi(text: str) -> str:
+    """Lowercases and strips Vietnamese diacritics while keeping ASCII words intact."""
+    nfc = unicodedata.normalize("NFC", text).lower().replace("đ", "d")
+    decomposed = unicodedata.normalize("NFD", nfc)
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+
+
+@dataclass(frozen=True)
+class PlaybookEntry:
+    """One expert hardware consulting scenario."""
+
+    entry_id: str
+    pillar: str
+    title: str
+    phrases: tuple[str, ...]
+    keywords: tuple[str, ...]
+    related_categories: tuple[str, ...]
+    answer: str
+    follow_ups: tuple[str, ...]
+
+
+_PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
+    # =========================================================================
+    # PILLAR 1: LÊN CẤU HÌNH & NGÂN SÁCH (6)
+    # =========================================================================
+    PlaybookEntry(
+        entry_id="budget_allocation",
+        pillar="Lên cấu hình & Ngân sách",
+        title="Phân bổ ngân sách cho từng linh kiện PC",
+        phrases=(
+            "phan bo ngan sach",
+            "chia ngan sach",
+            "chi bao nhieu cho gpu",
+            "ty le ngan sach",
+            "phan tram ngan sach",
+            "ngan sach cho tung linh kien",
+            "danh bao nhieu tien",
+        ),
+        keywords=("ngan sach", "phan bo", "gpu", "cpu", "van phong", "do hoa", "gaming", "chi phi", "phan tram"),
+        related_categories=("GPU", "CPU", "PSU"),
+        answer=(
+            "Để tối ưu hiệu năng trên từng đồng chi phí, bạn nên phân bổ ngân sách theo đúng mục đích sử dụng:\n"
+            "- **PC chơi game, dựng đồ họa hoặc chạy AI**: Hãy dồn khoảng **40–50% tổng ngân sách cho Card đồ họa (GPU)** và **20–25% cho vi xử lý (CPU)**. Khoảng **25–35% còn lại** chia hợp lý cho Mainboard, RAM, SSD NVMe, Nguồn (PSU) và Vỏ Case — tránh dồn tiền vào vỏ/LED mà phải cắt giảm bộ nguồn.\n"
+            "- **PC văn phòng, kế toán hoặc lập trình cơ bản (không cần GPU rời)**: Ưu tiên **CPU nhiều nhân/xung đơn nhân tốt** (kèm iGPU), **RAM tối thiểu 16GB** (tốt nhất 32GB nếu mở nhiều Docker/IDE) và **SSD NVMe tốc độ cao** để mọi thao tác phản hồi tức thì.\n"
+            "- **Mẹo thực tế từ kỹ thuật viên**: Luôn chốt PSU chuẩn (tối thiểu 80 Plus Bronze/Gold) trước rồi mới tối ưu ngoại hình Case/quạt sau."
+        ),
+        follow_ups=(
+            "Nghẽn cổ chai (Bottleneck) là gì và có đáng lo không?",
+            "Nên mua linh kiện mới hay linh kiện cũ (2nd-hand)?",
+            "Hướng dẫn cách build một máy theo cấu hình chuẩn",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="bottleneck_explained",
+        pillar="Lên cấu hình & Ngân sách",
+        title="Nghẽn cổ chai (Bottleneck) và cách cân bằng CPU – GPU",
+        phrases=(
+            "nghen co chai",
+            "bottleneck la gi",
+            "co dang lo khong",
+            "bi nghen",
+            "cpu yeu hon gpu",
+            "gpu manh hon cpu",
+        ),
+        keywords=("nghen", "bottleneck", "cpu", "gpu", "can bang", "hieu nang", "fps", "do phan giai"),
+        related_categories=("CPU", "GPU"),
+        answer=(
+            "**Nghẽn cổ chai (Bottleneck)** là tình trạng một linh kiện có tốc độ xử lý thấp hơn rõ rệt khiến linh kiện còn lại không thể phát huy hết công suất tối đa — điển hình là ghép CPU đời quá cũ với GPU đầu bảng khiến GPU chỉ chạy 50–60% tải.\n"
+            "- **Có đáng lo không? Không cần quá ám ảnh!** Thực tế mọi hệ thống đều có độ nghẽn nhất định tùy tác vụ và độ phân giải màn hình:\n"
+            "  - Ở **1080p FPS cao** (Valorant, CS2): Tải dồn nhiều lên **CPU**.\n"
+            "  - Ở **2K / 4K đồ họa nặng**: Tải chủ yếu nằm ở **GPU**, CPU trung-cao cấp hoàn toàn đủ gánh.\n"
+            "- **Quy tắc vàng chống nghẽn**: Chỉ cần chọn CPU và GPU **cùng phân khúc** hoặc **chênh nhau tối đa 1–2 thế hệ** (ví dụ Core Ultra 5/7 hoặc Ryzen 5/7 đời mới đi cùng RTX 4060–5080) thì hệ thống đã vận hành cực kỳ cân bằng."
+        ),
+        follow_ups=(
+            "Phân bổ ngân sách cho từng linh kiện như thế nào?",
+            "Chọn card đồ họa bao nhiêu VRAM cho màn hình 1080p, 2K hay 4K?",
+            "Tư vấn build bộ PC cân bằng với RTX 5070",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="new_vs_used_parts",
+        pillar="Lên cấu hình & Ngân sách",
+        title="Kinh nghiệm chọn mua linh kiện mới vs đồ cũ (2nd-hand)",
+        phrases=(
+            "linh kien moi hay cu",
+            "linh kien cu",
+            "mua cu hay moi",
+            "2nd-hand",
+            "mua gpu cu",
+            "card cu",
+            "do cu",
+        ),
+        keywords=("moi", "cu", "2nd", "bao hanh", "psu", "ssd", "aio", "cpu", "ram", "test"),
+        related_categories=("PSU", "Storage", "GPU"),
+        answer=(
+            "Khi muốn tối ưu chi phí, việc phân tách rạch ròi món nào nên mua mới và món nào mua cũ (2nd-hand) sẽ giúp bạn giảm rủi ro xuống mức thấp nhất:\n"
+            "- **NÊN MUA MỚI 100%**: **Nguồn (PSU)**, **Ổ cứng (SSD/HDD)** và **Tản nhiệt nước AIO**. Nguồn xuống cấp linh kiện tụ điện dễ gây sập hoặc cháy linh kiện khác; SSD có tuổi thọ TBW gắn liền an toàn dữ liệu; AIO cũ tiềm ẩn mòn bơm hoặc rò rỉ.\n"
+            "- **CÓ THỂ MUA CŨ ĐỂ TIẾT KIỆM**: **CPU**, **RAM** và **Vỏ Case** có độ bền vật lý rất cao, hầu như rất ít lỗi vặt nếu chân tiếp xúc còn nguyên vẹn.\n"
+            "- **VỚI GPU CŨ**: Chọn cửa hàng hoặc người dùng còn bảo hành hãng rõ ràng, kiểm tra kỹ tem/ốc chưa tháo sửa, soi nhiệt độ nhân & Hotspot bằng FurMark/3DMark từ 10–15 phút xem quạt có kêu rít hoặc tụt xung bất thường không."
+        ),
+        follow_ups=(
+            "Cần bộ nguồn (PSU) công suất bao nhiêu là đủ?",
+            "Phân bổ ngân sách cho từng linh kiện như thế nào?",
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="vram_and_resolution_guide",
+        pillar="Lên cấu hình & Ngân sách",
+        title="Chọn dung lượng VRAM và GPU theo độ phân giải / AI",
+        phrases=(
+            "bao nhieu vram",
+            "chon vram",
+            "vram bao nhieu la du",
+            "8gb vram co du",
+            "12gb hay 16gb",
+            "choi game 2k chon card",
+            "choi game 4k chon card",
+        ),
+        keywords=("vram", "1080p", "2k", "1440p", "4k", "ai", "8gb", "12gb", "16gb", "32gb"),
+        related_categories=("GPU",),
+        answer=(
+            "Dung lượng **VRAM** quyết định khả năng chứa texture game độ phân giải cao, scene dựng hình 3D và kích thước mô hình AI nạp lên GPU:\n"
+            "- **Full HD (1080p)**: Mức **8GB – 12GB VRAM** (như RTX 3060 12GB, RTX 4060, RTX 5060) đáp ứng tốt hầu hết game eSports và AAA thiết lập High.\n"
+            "- **2K (1440p) & Dựng video**: Nên hướng tới **12GB – 16GB VRAM** (như RTX 5060 Ti 16GB, RTX 5070 / 5070 Ti, RX 9060 XT 16GB) để không bị tràn VRAM khi bật Ray Tracing.\n"
+            "- **4K Gaming, Render 3D nặng & Chạy LLM/AI Local**: Ưu tiên **16GB – 32GB VRAM** (như RTX 5080, RTX 4090, RTX 5090 32GB GDDR7) để nạp trực tiếp trọng số mô hình mà không phải offload sang RAM."
+        ),
+        follow_ups=(
+            "RTX 5090 có mấy loại và thông số ra sao?",
+            "So sánh RTX 5090 và RTX 4090 chi tiết",
+            "Có mấy loại RTX 3060 trong kho dữ liệu?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="intel_vs_amd_platform",
+        pillar="Lên cấu hình & Ngân sách",
+        title="Chọn nền tảng Intel vs AMD theo nhu cầu sử dụng",
+        phrases=(
+            "intel hay amd",
+            "nen chon intel hay amd",
+            "amd hay intel",
+            "core ultra hay ryzen",
+            "so sanh intel va amd",
+            "x3d co gi hay",
+        ),
+        keywords=("intel", "amd", "ryzen", "core ultra", "x3d", "lga1851", "am5", "nang cap"),
+        related_categories=("CPU", "Mainboard"),
+        answer=(
+            "Cả Intel và AMD thế hệ mới đều rất mạnh, nhưng mỗi nền tảng có thế mạnh rõ rệt:\n"
+            "- **AMD Ryzen (Socket AM5 — Ryzen 7000/9000 & X3D)**: Vua chơi game nhờ bộ nhớ đệm lớn **3D V-Cache** (như Ryzen 7 9800X3D, Ryzen 9 9950X3D), hiệu năng/điện năng mát mẻ và vòng đời socket AM5 hỗ trợ nâng cấp CPU lâu dài trên cùng mainboard B650/B850/X870.\n"
+            "- **Intel Core Ultra Series 2 (LGA1851) & Gen 14 (LGA1700)**: Rất mạnh ở đa nhiệm hỗn hợp, dựng video có **Quick Sync Video**, ổn định cho công việc đồ họa/lập trình, kết nối PCIe 5.0/Thunderbolt dồi dào trên chipset B860/Z890 (như Core Ultra 5 245K, Ultra 7 265K, Ultra 9 285K).\n"
+            "- Nếu **ưu tiên Gaming thuần túy & nâng cấp về sau**: nghiêng về **AMD AM5**. Nếu **dựng video/workstation & đa tác vụ**: **Intel Core Ultra** là lựa chọn rất đáng giá."
+        ),
+        follow_ups=(
+            "Core Ultra 9 285K dùng mainboard nào?",
+            "Build cấu hình PC AMD Ryzen chơi game mượt",
+            "Làm sao biết CPU có lắp vừa Mainboard không?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="upgrade_priority_guide",
+        pillar="Lên cấu hình & Ngân sách",
+        title="Thứ tự ưu tiên nâng cấp PC cũ hợp lý nhất",
+        phrases=(
+            "nang cap pc",
+            "nang cap gi truoc",
+            "thu tu nang cap",
+            "nang cap may cu",
+            "may chay cham nang gi",
+        ),
+        keywords=("nang cap", "may cu", "cham", "ssd", "ram", "gpu", "cpu", "psu"),
+        related_categories=("Storage", "RAM", "GPU"),
+        answer=(
+            "Để nâng cấp máy tính cũ thấy rõ hiệu quả mà không lãng phí tiền, bạn nên đi đúng thứ tự ưu tiên từ dễ đến sâu:\n"
+            "1. **Ổ cứng SSD NVMe (nếu vẫn chạy HDD)**: Nâng cấp mang lại khác biệt tốc độ khởi động Windows và mở ứng dụng rõ rệt nhất.\n"
+            "2. **RAM lên tối thiểu 16GB hoặc 32GB (Dual-Channel 2 thanh)**: Xử lý triệt để tình trạng giật lag khi mở nhiều tab Chrome, game nặng hay phần mềm đồ họa.\n"
+            "3. **Nguồn (PSU) + Card đồ họa (GPU)**: Nếu PSU hiện tại công suất thấp hoặc đã quá cũ, hãy nâng nguồn đạt chuẩn trước khi gắn GPU đời mới.\n"
+            "4. **CPU & Mainboard**: Chỉ thay cả cặp (có thể kèm RAM DDR5) khi CPU hiện tại gây nghẽn rõ rệt cho GPU mới hoặc mainboard không còn hỗ trợ."
+        ),
+        follow_ups=(
+            "RAM DDR4 và DDR5 có lắp lẫn được không?",
+            "Cần bộ nguồn (PSU) công suất bao nhiêu là đủ?",
+            "Nên mua linh kiện mới hay linh kiện cũ (2nd-hand)?",
+        ),
+    ),
+
+    # =========================================================================
+    # PILLAR 2: ĐỘ TƯƠNG THÍCH LINH KIỆN & ĐIỆN NGUỒN (7)
+    # =========================================================================
+    PlaybookEntry(
+        entry_id="cpu_mainboard_compatibility",
+        pillar="Độ tương thích linh kiện",
+        title="Cách kiểm tra CPU lắp vừa Mainboard",
+        phrases=(
+            "cpu co lap vua mainboard",
+            "cpu lap vua main",
+            "kiem tra cpu va main",
+            "cpu tuong thich mainboard",
+            "lam sao biet cpu",
+            "socket va chipset",
+        ),
+        keywords=("cpu", "mainboard", "main", "socket", "chipset", "bios", "lga1700", "lga1851", "am4", "am5"),
+        related_categories=("CPU", "Mainboard"),
+        answer=(
+            "Để chắc chắn **CPU lắp vừa và chạy ổn định trên Mainboard**, bạn cần đối chiếu đủ **2 thông số** sau:\n"
+            "1. **Socket (chân cắm vật lý)**: Phải **trùng khớp 100%**. Ví dụ:\n"
+            "   - Intel Core thế hệ 12/13/14: **LGA 1700** | Intel Core Ultra 200S: **LGA 1851**.\n"
+            "   - AMD Ryzen 3000/5000: **AM4** | AMD Ryzen 7000/9000: **AM5**.\n"
+            "2. **Chipset & BIOS**: Chipset phải hỗ trợ thế hệ CPU đó (ví dụ **B760 / Z790** cho LGA 1700; **B860 / Z890** cho LGA 1851; **B650 / B850 / X870 / X870E** cho AM5). Lưu ý quan trọng: nếu lắp CPU đời mới lên mainboard chipset đời cũ hơn cùng socket, đôi khi bạn cần **cập nhật BIOS** trước (hoặc dùng tính năng BIOS Flashback) thì máy mới nhận CPU.\n"
+            "- Ngoài ra, với CPU cao cấp ăn nhiều điện (như i9/Ultra 9/Ryzen 9), nhớ chọn Mainboard có dàn mạch nguồn **VRM đủ tốt** để không bị bóp xung."
+        ),
+        follow_ups=(
+            "Core Ultra 9 285K dùng mainboard nào?",
+            "RAM DDR4 và DDR5 có lắp lẫn được không?",
+            "Khi nào cần cập nhật BIOS và update thế nào cho an toàn?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="ddr4_vs_ddr5_compatibility",
+        pillar="Độ tương thích linh kiện",
+        title="RAM DDR4 và DDR5 có lắp lẫn được không?",
+        phrases=(
+            "ddr4 va ddr5",
+            "ddr4 co lap vua ddr5",
+            "lap lan ddr4",
+            "lap lan duoc khong",
+            "khac biet ddr4 ddr5",
+            "ram ddr4 hay ddr5",
+        ),
+        keywords=("ddr4", "ddr5", "ram", "lap lan", "ranh khoa", "dien ap", "mainboard"),
+        related_categories=("RAM", "Mainboard"),
+        answer=(
+            "**Không thể lắp lẫn được.** RAM **DDR4** và **DDR5** khác nhau hoàn toàn cả về cấu tạo vật lý lẫn thông số điện:\n"
+            "- **Vị trí rãnh khuyết (Notch)**: Rãnh định vị trên chân đồng nằm ở vị trí khác nhau nên bạn không thể (và tuyệt đối không được cố ấn) cắm thanh DDR5 vào khe DDR4 hoặc ngược lại.\n"
+            "- **Điện áp & kiến trúc**: DDR4 chạy ở ~1.2V–1.35V và điều khiển điện áp qua Mainboard, trong khi DDR5 chạy mặc định 1.1V và tích hợp chip quản lý nguồn (PMIC) ngay trên thanh RAM.\n"
+            "- **Lời khuyên chọn mua**: Luôn xem thông số `Hỗ trợ RAM` của Mainboard (nhiều dòng mainboard B760/Z790 có 2 bản riêng biệt là DDR4 và DDR5; riêng nền tảng Intel **LGA1851** và AMD **AM5** bắt buộc dùng 100% **DDR5**)."
+        ),
+        follow_ups=(
+            "Nên cắm 1 thanh RAM hay 2 thanh Dual-Channel?",
+            "Làm sao biết CPU có lắp vừa Mainboard không?",
+            "Sau khi cài Windows cần bật XMP/EXPO ở đâu?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="ram_dual_channel_slots",
+        pillar="Độ tương thích linh kiện",
+        title="Lắp 2 thanh RAM (Dual-Channel) hay 1 thanh, cắm khe nào?",
+        phrases=(
+            "dual channel",
+            "cam 2 thanh ram",
+            "cam khe ram nao",
+            "1 thanh 16gb hay 2 thanh 8gb",
+            "cam 4 thanh ram",
+            "a2 b2",
+        ),
+        keywords=("ram", "2 thanh", "4 thanh", "dual", "khe cam", "ddr5", "toc do"),
+        related_categories=("RAM", "Mainboard"),
+        answer=(
+            "Để tối đa hóa băng thông bộ nhớ, bạn **luôn nên ưu tiên lắp 2 thanh RAM giống hệt nhau (Dual-Channel)** thay vì 1 thanh đơn (Single-Channel):\n"
+            "- **2x16GB (32GB)** hoặc **2x8GB (16GB)** cho băng thông gấp đôi, giúp cải thiện rõ rệt FPS tối thiểu (1% Low FPS) trong game và tốc độ xử lý đa nhiệm.\n"
+            "- **Cắm khe nào trên Mainboard 4 khe?** Theo quy chuẩn hầu hết các hãng (ASUS, MSI, Gigabyte, ASRock), hãy cắm vào **khe số 2 và số 4 tính từ CPU ra (thường ký hiệu là `A2` và `B2`)** để tối ưu chất lượng tín hiệu.\n"
+            "- **Lưu ý với DDR5**: Nếu không thật sự cần 128GB–192GB RAM, **ưu tiên chạy 2 thanh thay vì 4 thanh**, vì cắm 4 thanh DDR5 thường khó chạy ổn định ở mức xung XMP/EXPO cao (6000MHz+)."
+        ),
+        follow_ups=(
+            "RAM DDR4 và DDR5 có lắp lẫn được không?",
+            "Bật XMP/EXPO bị màn hình xanh (BSOD) thì xử lý sao?",
+            "Sau khi cài Windows xong cần làm những bước nào?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="case_gpu_cooler_clearance",
+        pillar="Độ tương thích linh kiện",
+        title="Kiểm tra GPU và tản nhiệt lắp vừa vỏ Case",
+        phrases=(
+            "gpu va tan nhiet lap vua vo case",
+            "lap vua case",
+            "lap vua vo case",
+            "max gpu length",
+            "chieu dai gpu toi da",
+            "chieu cao tan nhiet",
+        ),
+        keywords=("case", "vo may", "chieu dai", "chieu cao", "mm", "gpu", "tan nhiet", "radiator", "atx", "matx"),
+        related_categories=("Case", "GPU", "Cooling"),
+        answer=(
+            "Trước khi bấm mua vỏ Case, bạn chỉ cần đối chiếu đúng **4 thông số giới hạn vật lý** trong bảng kỹ thuật của vỏ máy:\n"
+            "1. **Chiều dài GPU tối đa (Max GPU Length)**: Chiều dài vỏ Case hỗ trợ phải **lớn hơn chiều dài thực tế của card tối thiểu 15–20 mm** (ví dụ card RTX 5090 dài ~357 mm thì nên chọn Case hỗ trợ >= 375–420 mm) — đặc biệt nếu bạn định gắn tản nhiệt nước phía mặt trước.\n"
+            "2. **Chiều cao tản nhiệt khí tối đa (Max CPU Cooler Height)**: Tản tháp đôi phổ biến cao 155–165 mm, nên chọn Case hỗ trợ >= 165–170 mm để đóng được nắp kính.\n"
+            "3. **Hỗ trợ Radiator tản nước AIO**: Kiểm tra xem nóc hoặc mặt trước Case có lắp vừa két nước **240mm / 360mm** (và độ dày quạt + két khoảng 52–65mm có bị cấn RAM hay tản VRM không).\n"
+            "4. **Chuẩn Mainboard (Form Factor)**: Case ATX lắp được ATX/Micro-ATX/Mini-ITX, nhưng Case Micro-ATX (mATX) sẽ **không** lắp vừa Mainboard ATX hay E-ATX."
+        ),
+        follow_ups=(
+            "RTX 5090 có mấy loại và kích thước dài bao nhiêu mm?",
+            "Nên dùng tản nhiệt khí hay tản nhiệt nước (AIO)?",
+            "Cần bộ nguồn (PSU) công suất bao nhiêu là đủ?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="psu_wattage_and_rating",
+        pillar="Độ tương thích linh kiện",
+        title="Cách tính công suất Nguồn (PSU) an toàn và chọn chuẩn 80 Plus",
+        phrases=(
+            "nguon cong suat bao nhieu",
+            "psu cong suat bao nhieu",
+            "tinh cong suat nguon",
+            "can bo nguon bao nhieu",
+            "chon nguon pc",
+            "80 plus",
+        ),
+        keywords=("nguon", "psu", "watt", "tdp", "80 plus", "bronze", "gold", "corsair", "seasonic"),
+        related_categories=("PSU", "GPU"),
+        answer=(
+            "Nguồn (PSU) là trái tim cấp điện cho toàn hệ thống — **tuyệt đối không tiết kiệm bằng nguồn giá rẻ, không rõ thương hiệu**. Bạn có thể tính mức công suất chuẩn theo công thức đơn giản:\n"
+            "- **Công thức nhanh**: Lấy **TDP tải tối đa của CPU + TDP của GPU**, sau đó **cộng thêm 150–250W dự phòng** cho ổ cứng, quạt, bơm tản nước và các xung tải đột biến (transient spikes) của GPU đời mới.\n"
+            "- **Mốc tham khảo phổ biến**:\n"
+            "  - Cấu hình văn phòng / RTX 3050–4060: **550W – 650W**.\n"
+            "  - Cấu hình tầm trung – cao (RTX 4070 / 5060 Ti / 5070): **650W – 750W**.\n"
+            "  - Cấu hình cận cao cấp – flagship (RTX 5080 / 4090 / 5090): **850W – 1000W–1200W** (chuẩn ATX 3.0/3.1).\n"
+            "- **Tiêu chuẩn nên chọn**: Đạt chứng nhận **80 Plus Bronze trở lên** (khuyên dùng **80 Plus Gold** cho máy từ tầm trung) từ các hãng uy tín như **Corsair, Seasonic, Cooler Master, MSI, FSP, Super Flower**."
+        ),
+        follow_ups=(
+            "Nguồn 850W có cân nổi RTX 5080 không?",
+            "Chuẩn nguồn ATX 3.1 và dây 12V-2x6 là gì?",
+            "Liệt kê các mẫu nguồn 1000W chuẩn ATX 3.1 trong kho",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="atx31_and_12v2x6_cable",
+        pillar="Độ tương thích linh kiện",
+        title="Chuẩn nguồn ATX 3.0 / 3.1 và dây cấp nguồn 12V-2x6",
+        phrases=(
+            "atx 3.1",
+            "atx 3.0",
+            "12v-2x6",
+            "12vhpwr",
+            "chay giac nguon",
+            "cam giac 16-pin",
+            "day nguon modular",
+        ),
+        keywords=("atx", "12v-2x6", "12vhpwr", "psu", "gpu", "16-pin", "adapter", "modular"),
+        related_categories=("PSU", "GPU"),
+        answer=(
+            "**12V-2x6** là bản nâng cấp an toàn của đầu nguồn 16-pin **12VHPWR** (đi kèm trong chuẩn nguồn **ATX 3.1 / PCIe 5.1**):\n"
+            "- **Vì sao an toàn hơn?** Đầu `12V-2x6` thiết kế chân đồng cấp điện dài hơn để tăng tiếp xúc, còn 4 chân tín hiệu nhỏ (sense pins) thụt ngắn hơn — nếu người dùng cắm chưa khít, card sẽ không cấp dòng tải cao để **chống quá nhiệt và chảy giắc**.\n"
+            "- **Nguyên tắc sống còn khi đi dây nguồn**:\n"
+            "  1. Ấn thẳng đầu giắc 16-pin vào GPU/PSU cho tới khi khóa chốt kêu *tách* và không còn khe hở.\n"
+            "  2. Giữ dây đi thẳng ít nhất **3.5 cm** tính từ đầu giắc trước khi uốn cong gập vào nắp hông Case.\n"
+            "  3. **Tuyệt đối KHÔNG dùng lẫn dây nguồn Modular của hãng/dòng PSU này cắm sang bộ PSU khác**, vì sơ đồ chân phía PSU có thể khác nhau gây cháy linh kiện ngay lập tức."
+        ),
+        follow_ups=(
+            "Cần bộ nguồn (PSU) công suất bao nhiêu là đủ?",
+            "Nguồn 850W có cân nổi RTX 5080 không?",
+            "Tự lắp PC cần lưu ý dây nguồn nào dễ cắm nhầm?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="pcie_m2_storage_compatibility",
+        pillar="Độ tương thích linh kiện",
+        title="Chuẩn PCIe 5.0 vs 4.0 và tương thích khe SSD M.2 NVMe",
+        phrases=(
+            "pcie 5.0 khac pcie 4.0",
+            "pcie 5.0 va pcie 4.0",
+            "pcie 5.0 khac gi",
+            "ssd nvme",
+            "khe m.2",
+            "ssd gen 5",
+            "tuong thich nguoc pcie",
+        ),
+        keywords=("pcie", "gen5", "gen4", "ssd", "nvme", "m.2", "heatsink", "dram"),
+        related_categories=("Storage", "Mainboard"),
+        answer=(
+            "**PCIe 5.0** có tốc độ truyền dữ liệu gấp đôi **PCIe 4.0** trên cùng số làn (lanes): đạt tối đa ~14.000–14.800 MB/s trên SSD NVMe x4 (so với ~7.000–7.500 MB/s của Gen4) và ~64 GB/s một chiều trên khe đồ họa x16.\n"
+            "- **Tính tương thích ngược**: Mọi card đồ họa hoặc SSD **PCIe 5.0** đều **cắm vừa và chạy bình thường** trên khe PCIe 4.0 (tốc độ tự giới hạn ở chuẩn 4.0), và ngược lại.\n"
+            "- **Lưu ý chọn SSD M.2 NVMe thực tế**:\n"
+            "  - Với game và dùng phổ thông, **SSD PCIe 4.0 có DRAM cache** đã cực kỳ nhanh và mát.\n"
+            "  - Nếu chọn **SSD PCIe 5.0** (cho dựng phim 8K/AI dataset), nhớ lắp kèm **tản nhiệt (Heatsink) của Mainboard hoặc bản có sẵn tản** vì Gen5 tỏa nhiệt khá cao.\n"
+            "  - Kiểm tra đúng chiều dài vật lý phổ biến nhất là **M.2 2280** và tránh nhầm khe **M.2 SATA** đời cũ trên các mainboard cổ."
+        ),
+        follow_ups=(
+            "Lắp SSD mới vào nhưng Windows không hiện ổ đĩa phải làm sao?",
+            "Liệt kê các mẫu SSD PCIe 5.0 trong kho dữ liệu",
+            "Phân bổ ngân sách cho từng linh kiện như thế nào?",
+        ),
+    ),
+
+    # =========================================================================
+    # PILLAR 3: TẢN NHIỆT & LUỒNG GIÓ (5)
+    # =========================================================================
+    PlaybookEntry(
+        entry_id="air_vs_aio_cooling",
+        pillar="Tản nhiệt & Luồng gió",
+        title="Nên dùng tản nhiệt khí hay tản nhiệt nước (AIO)?",
+        phrases=(
+            "tan nhiet khi hay tan nhiet nuoc",
+            "tan nhiet khi hay tan nuoc",
+            "tan nhiet khi hay aio",
+            "tan khi hay tan nuoc",
+            "tan khi hay aio",
+            "nen dung tan khi",
+            "nen dung aio",
+            "uu nhuoc diem aio",
+        ),
+        keywords=("tan nhiet", "tan khi", "aio", "nuoc", "dual tower", "ro ri", "bom", "360mm", "240mm"),
+        related_categories=("Cooling",),
+        answer=(
+            "Chọn **Tản nhiệt khí** hay **Tản nhiệt nước AIO** phụ thuộc chủ yếu vào mức ăn điện (TDP) của CPU và sở thích thẩm mỹ:\n"
+            "- **Tản nhiệt khí tháp đôi (Dual-Tower)**: Hiệu năng giải nhiệt của các mẫu tháp đôi 6–7 ống đồng hiện nay **ngang ngửa nhiều bộ AIO 240mm**, giá dễ tiếp cận hơn, gần như **không có điểm hỏng vặt** (cùng lắm thay quạt sau 4–5 năm) và **không bao giờ lo rò rỉ nước hay hỏng bơm**.\n"
+            "- **Tản nhiệt nước AIO (240mm / 360mm)**: Là lựa chọn sáng giá khi bạn chạy **CPU đầu bảng tải nặng 200W–250W+ liên tục** (như Core Ultra 9 285K, i9-14900K, Ryzen 9 9950X render full-load), cần **AIO 360mm radiator dày** để giữ nhiệt độ êm hơn, hoặc muốn khoang máy gọn gàng khoe RAM RGB.\n"
+            "- **Tóm lại**: Từ Core Ultra 5/7, i5, Ryzen 5/7 trở xuống -> **Tản khí tháp đôi** là kinh tế và bền bỉ nhất; lên tới Ultra 9 / Ryzen 9 render nhiều hoặc mê thẩm mỹ -> **AIO 360mm**."
+        ),
+        follow_ups=(
+            "Lắp quạt vỏ case theo hướng nào để tối ưu luồng gió?",
+            "Có cần mua thêm keo tản nhiệt rời không?",
+            "Nên lắp Radiator AIO ở nóc Case hay mặt trước?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="case_airflow_fan_direction",
+        pillar="Tản nhiệt & Luồng gió",
+        title="Hướng lắp quạt vỏ Case và nguyên tắc luồng gió (Airflow)",
+        phrases=(
+            "lap quat vo case",
+            "lap quat case",
+            "quat case theo huong",
+            "huong lap quat",
+            "luong gio",
+            "ap suat duong",
+            "quat hut quat thoi",
+            "airflow case",
+        ),
+        keywords=("quat", "airflow", "hut gio", "thoi gio", "ap suat duong", "bui", "mat truoc", "noc case"),
+        related_categories=("Case", "Cooling"),
+        answer=(
+            "Nguyên tắc vật lý cơ bản là khí nóng luôn bốc lên trên, vì vậy cách bố trí quạt chuẩn nhất cho vỏ Case là:\n"
+            "- **Quạt HÚT GIÓ MÁT VÀO (Intake)**: Lắp ở **mặt trước** và **mặt đáy** Case (nếu có lưới lọc bụi).\n"
+            "- **Quạt ĐẨY KHÍ NÓNG RA (Exhaust)**: Lắp ở **mặt sau** và **mặt nóc** Case.\n"
+            "- **Tạo áp suất dương nhẹ để chống bụi**: Nên bố trí tổng lượng gió **hút vào nhiều hơn gió thổi ra một chút** (ví dụ **3 quạt hút trước + 1 quạt đẩy sau + 1–2 quạt đẩy nóc**). Áp suất dương giúp không khí thừa thoát qua các kẽ hở theo hướng đi ra, hạn chế bụi mịn bị hút ngược vào qua khe không có lọc bụi.\n"
+            "- **Mẹo phân biệt chiều thổi của quạt**: Phần lớn quạt thông thường thổi gió từ **mặt đẹp (không khung)** sang **mặt có khung nhựa chữ X giữ motor** (hoặc nhìn ký hiệu mũi tên nhỏ trên cạnh viền khung quạt)."
+        ),
+        follow_ups=(
+            "Nên dùng tản nhiệt khí hay tản nhiệt nước (AIO)?",
+            "Nên lắp Radiator AIO ở nóc Case hay mặt trước?",
+            "CPU hoặc GPU quá nóng 90–100°C thì kiểm tra gì?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="thermal_paste_guide",
+        pillar="Tản nhiệt & Luồng gió",
+        title="Keo tản nhiệt: Có cần mua thêm không & cách bôi chuẩn",
+        phrases=(
+            "keo tan nhiet",
+            "mua them keo",
+            "boi keo tan nhiet",
+            "trat keo",
+            "thay keo",
+        ),
+        keywords=("keo", "tan nhiet", "tuyp", "nilon", "boi", "hat dau"),
+        related_categories=("Cooling", "CPU"),
+        answer=(
+            "**Không bắt buộc phải mua thêm keo tản nhiệt rời khi mới build PC.** Hầu hết tản nhiệt chính hãng mua mới hiện nay đều **đi kèm sẵn một tuýp keo nhỏ** trong hộp hoặc **đã được trét sẵn một lớp keo chuẩn** dưới mặt đế đồng.\n"
+            "- **Nếu tự tra keo**: Chỉ cần bóp lượng keo cỡ **1 hạt đậu (hoặc dấu chữ X nhỏ / 5 điểm)** vào giữa nắp lưng CPU (IHS), lực ép khi siết ốc tản nhiệt sẽ tự tán đều keo kín bề mặt — không cần bôi quá dày gây tràn ra mép.\n"
+            "- **Cảnh báo kinh điển người mới hay quên**: Trước khi đặt tản nhiệt lên CPU, nhớ **bóc sạch miếng tem nilon trong suốt (`Remove before use`)** dán ở mặt đế tiếp xúc của tản, nếu không CPU sẽ vọt lên 100°C ngay khi bật máy!"
+        ),
+        follow_ups=(
+            "Nên dùng tản nhiệt khí hay tản nhiệt nước (AIO)?",
+            "Tự lắp PC có khó không và cần chuẩn bị dụng cụ gì?",
+            "Bao lâu nên vệ sinh PC và thay keo tản nhiệt một lần?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="aio_radiator_mounting",
+        pillar="Tản nhiệt & Luồng gió",
+        title="Cách lắp Radiator tản nhiệt nước AIO đúng kỹ thuật",
+        phrases=(
+            "lap radiator",
+            "lap ket nuoc aio",
+            "aio o noc hay mat truoc",
+            "bot khi bom aio",
+            "treo radiator",
+        ),
+        keywords=("radiator", "aio", "noc", "mat truoc", "bom", "bot khi", "ong nuoc"),
+        related_categories=("Cooling", "Case"),
+        answer=(
+            "Vị trí lắp két nước (**Radiator**) ảnh hưởng trực tiếp tới tiếng ồn và tuổi thọ máy bơm AIO:\n"
+            "- **Vị trí tối ưu nhất — Lắp trên NÓC Case (Top Mount, quạt thổi lên trên)**: Bọt khí tự nhiên luôn nổi lên phần đỉnh cao nhất của két nước, giữ cho block bơm gắn trên CPU luôn ngập hoàn toàn trong nước, máy chạy êm và bền nhất.\n"
+            "- **Nếu bắt buộc lắp ở MẶT TRƯỚC (Front Mount)**: Hãy đảm bảo **đỉnh trên của két nước nằm CAO HƠN vị trí block bơm CPU** (tốt nhất là quay đầu ống dẫn nước xuống dưới nếu chiều dài ống cho phép) để bọt khí đọng ở đỉnh két chứ không lọt vào bơm.\n"
+            "- **Tuyệt đối tránh**: Lắp két nước nằm dưới đáy Case khiến bơm trở thành điểm cao nhất trong vòng tuần hoàn, gây tiếng kêu lọc xọc và nhanh cháy bơm."
+        ),
+        follow_ups=(
+            "Lắp quạt vỏ case theo hướng nào để tối ưu luồng gió?",
+            "Làm sao chắc chắn GPU và tản nhiệt lắp vừa vỏ case?",
+            "Cách chỉnh Fan Curve để máy mát mà vẫn êm?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="overheating_throttling_fix",
+        pillar="Tản nhiệt & Luồng gió",
+        title="Xử lý CPU/GPU quá nóng và tụt xung (Thermal Throttling)",
+        phrases=(
+            "qua nong",
+            "90 do",
+            "100 do",
+            "tut xung",
+            "thermal throttling",
+            "nhiet do cao",
+        ),
+        keywords=("nong", "nhiet do", "throttling", "tut xung", "quat", "keo", "airlow"),
+        related_categories=("Cooling", "CPU", "GPU"),
+        answer=(
+            "Khi CPU hoặc GPU chạm ngưỡng **95–100°C**, hệ thống sẽ tự động giảm xung nhịp (**Thermal Throttling**) để tự bảo vệ, gây giật lag đột ngột. Bạn hãy kiểm tra theo trình tự 4 bước:\n"
+            "1. **Với máy mới lắp**: Kiểm tra xem đã **bóc tem nilon đáy tản nhiệt**, cắm đúng giắc `CPU_FAN` / `AIO_PUMP` và siết đều 4 góc ốc ngàm tản nhiệt chưa.\n"
+            "2. **Với máy dùng lâu (> 1–2 năm)**: Vệ sinh bụi bám dày ở lưới lọc, lá tản nhiệt nhôm và thay lớp keo tản nhiệt mới (nên kiểm tra thêm tốc độ quay của bơm nếu dùng AIO).\n"
+            "3. **Cải thiện Airflow vỏ Case**: Thử mở tạm mặt hông kính khi tải nặng — nếu nhiệt độ tụt ngay 8–12°C chứng tỏ vỏ Case đang bị bí gió và cần thêm quạt hút/đẩy.\n"
+            "4. **Tinh chỉnh phần mềm**: Chỉnh lại **Fan Curve** trong BIOS hoặc thử **Undervolt** nhẹ để giảm 5–10°C mà không mất hiệu năng."
+        ),
+        follow_ups=(
+            "Undervolt là gì và chỉnh Fan Curve thế nào cho hợp lý?",
+            "Lắp quạt vỏ case theo hướng nào để tối ưu luồng gió?",
+            "Bao lâu nên vệ sinh PC và thay keo tản nhiệt một lần?",
+        ),
+    ),
+
+    # =========================================================================
+    # PILLAR 4: LẮP RÁP & KHỞI ĐỘNG LẦN ĐẦU (6)
+    # =========================================================================
+    PlaybookEntry(
+        entry_id="diy_pc_difficulty_and_tools",
+        pillar="Lắp ráp & Khởi động lần đầu",
+        title="Tự lắp PC có khó không và cần chuẩn bị dụng cụ gì?",
+        phrases=(
+            "tu lap pc co kho khong",
+            "tu lap pc",
+            "lap pc can dung cu gi",
+            "dung cu lap pc",
+            "nguoi moi lap may",
+        ),
+        keywords=("tu lap", "kho khong", "dung cu", "tua vit", "day rut", "sach huong dan"),
+        related_categories=("Mainboard", "Case"),
+        answer=(
+            "**Tự lắp PC hoàn toàn không khó như nhiều người nghĩ!** Mọi chân cắm nguồn, khe RAM, khe PCIe và giắc dữ liệu hiện đại đều có **ngàm khóa và vấu định vị chống cắm ngược** — chỉ cần không dùng lực thô bạo ấn khi lệch khớp là rất an toàn.\n"
+            "- **Dụng cụ cần chuẩn bị rất tối giản**:\n"
+            "  1. Một chiếc **tua-vít 4 cạnh (PH2) đầu có nam châm từ tính** (để không làm rơi ốc vào khe bo mạch chủ).\n"
+            "  2. Vài sợi **dây rút (Zip-ties)** hoặc băng dán Velcro để gom gọn dây sau hông Case.\n"
+            "  3. Quan trọng nhất: **Sách hướng dẫn (Manual) đi kèm Mainboard** để tra chính xác cụm chân cắm nút nguồn `F_PANEL` và thứ tự khe RAM (`A2-B2`).\n"
+            "- **Mẹo cho người lắp lần đầu**: Hãy lắp sẵn **CPU + RAM + SSD M.2** lên Mainboard ở ngoài bàn (đặt trên vỏ hộp Mainboard) trước rồi mới đưa cả cụm vào vỏ Case cho rộng tay."
+        ),
+        follow_ups=(
+            "Cắm dây màn hình vào Mainboard hay Card đồ họa?",
+            "Những lỗi đi dây nguồn nào người mới hay cắm nhầm nhất?",
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="monitor_cable_gpu_vs_mobo",
+        pillar="Lắp ráp & Khởi động lần đầu",
+        title="Cắm dây màn hình vào Mainboard hay Card đồ họa?",
+        phrases=(
+            "cam day man hinh",
+            "man hinh vao mainboard",
+            "man hinh vao card",
+            "hdmi hay displayport",
+            "cong xuat hinh",
+        ),
+        keywords=("day man hinh", "hdmi", "displayport", "dp", "card do hoa", "mainboard", "igpu"),
+        related_categories=("GPU", "Mainboard"),
+        answer=(
+            "Nếu PC của bạn có gắn **Card đồ họa rời (GPU)**, **BẮT BUỘC phải cắm dây màn hình (`HDMI` hoặc `DisplayPort`) vào cổng nằm ngang ở phần Card đồ họa rời phía dưới**.\n"
+            "- **Nếu cắm nhầm lên cổng trên Mainboard thì sao?** Hệ thống sẽ ép chạy bằng nhân đồ họa tích hợp (iGPU) yếu hơn rất nhiều, thậm chí **không xuất ra hình** nếu bạn đang dùng CPU không có iGPU (như các mã Intel đuôi **F/KF** hay một số CPU Ryzen không iGPU).\n"
+            "- **Nên chọn DisplayPort hay HDMI?** Nếu màn hình hỗ trợ tần số quét cao (**144Hz – 360Hz**, Adaptive Sync / G-Sync), hãy ưu tiên dùng dây **DisplayPort 1.4 / 2.1** cắm vào GPU."
+        ),
+        follow_ups=(
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+            "Sau khi cài Windows xong cần làm những bước nào?",
+            "Những dây nguồn nào trên PC dễ cắm nhầm hoặc quên cắm?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="standoffs_and_mobo_install",
+        pillar="Lắp ráp & Khởi động lần đầu",
+        title="Lắp ốc đệm đồng (Standoff) và cố định Mainboard an toàn",
+        phrases=(
+            "oc dem",
+            "standoff",
+            "lap mainboard vao case",
+            "io shield",
+            "chap main",
+        ),
+        keywords=("standoff", "oc dem", "mainboard", "case", "io shield", "cham mach"),
+        related_categories=("Mainboard", "Case"),
+        answer=(
+            "Khi gắn bo mạch chủ vào vỏ Case, **ốc đệm đồng (`Standoff`)** đóng vai trò cách ly mặt lưng hàn mạch của Mainboard khỏi tấm thép vỏ Case:\n"
+            "- **Kiểm tra số lượng và vị trí Standoff**: Đảm bảo mọi lỗ bắt ốc trên Mainboard (thường 9 ốc cho ATX, 6–8 ốc cho mATX) đều khớp đúng với chân trụ Standoff bên dưới — **không để thừa một trụ Standoff nào nằm lệch chỗ chạm vào lưng mạch Mainboard**, vì rất dễ gây chập nguồn không bật được máy.\n"
+            "- **Lắp tấm chắn I/O Shield (nếu Mainboard không gắn sẵn)**: Luôn lắp I/O Shield từ bên trong vỏ Case ra trước khi đặt Mainboard vào, và chú ý các lẫy kim loại nhỏ không bị chui tọt vào bên trong cổng USB/LAN."
+        ),
+        follow_ups=(
+            "Tự lắp PC có khó không và cần chuẩn bị dụng cụ gì?",
+            "Những dây nguồn nào dễ cắm nhầm hoặc quên cắm nhất?",
+            "Bấm nút nguồn máy không lên điện chút nào thì kiểm tra gì?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="front_panel_and_power_cables",
+        pillar="Lắp ráp & Khởi động lần đầu",
+        title="Phân biệt dây nguồn CPU, GPU, 24-pin và cụm dây nút nguồn F_PANEL",
+        phrases=(
+            "day nguon cpu",
+            "eps 8-pin",
+            "pcie 8-pin",
+            "f_panel",
+            "nut nguon case",
+            "cam day nguon",
+            "phan biet day",
+        ),
+        keywords=("8-pin", "eps", "pcie", "24-pin", "f_panel", "power sw", "cam nham", "day nguon"),
+        related_categories=("PSU", "Mainboard", "GPU"),
+        answer=(
+            "Đây là những đầu dây quan trọng nhất bạn cần phân biệt chuẩn xác khi đi dây bên trong Case:\n"
+            "1. **Dây nguồn CPU (`EPS 8-pin` = tách 4+4 pin) vs Dây nguồn GPU (`PCIe 8-pin` = tách 6+2 pin)**: Tuy đều có 8 chân nhưng **cấu trúc ngàm nhựa và cực âm/dương (`+12V` vs `GND`) ĐẢO NHAU**. Không bao giờ dùng lực ép dây PCIe cắm vào góc trên Mainboard (cổng CPU) hay ngược lại.\n"
+            "2. **Cụm chân vỏ Case (`F_PANEL` / `JFP1`)**: Chứa cặp dây `POWER SW` (bật/tắt máy), `RESET SW`, `POWER LED (+/-)`, `HDD LED (+/-)`. Hai chân công tắc `POWER SW` và `RESET SW` không phân biệt cực âm dương; riêng dây đèn LED mới cần cắm đúng dấu `+ / -` theo sơ đồ in trên Mainboard.\n"
+            "3. **Không quên cổng `CPU 8-pin`** nằm ở góc trên bên trái Mainboard — đây là dây hay bị người mới bỏ quên nhất."
+        ),
+        follow_ups=(
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+            "Bấm nút nguồn máy không lên điện chút nào thì kiểm tra gì?",
+            "Chuẩn nguồn ATX 3.1 và dây 12V-2x6 là gì?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="gpu_sag_and_vertical_mount",
+        pillar="Lắp ráp & Khởi động lần đầu",
+        title="Chống xệ (GPU Sag) cho card đồ họa 3 quạt kích thước lớn",
+        phrases=(
+            "xe card",
+            "cong card",
+            "gpu sag",
+            "thanh do card",
+            "dung card doc",
+            "riser pcie",
+        ),
+        keywords=("xe", "sag", "thanh do", "3 quat", "riser", "khe pcie", "nang"),
+        related_categories=("GPU", "Case"),
+        answer=(
+            "Các dòng card đồ họa 3–4 quạt đời mới (như RTX 4080/4090/5080/5090) thường nặng từ 1.5–2.5 kg và dài trên 320–360 mm, dùng lâu dễ bị **xệ đuôi card (GPU Sag)** gây cong khe PCIe hoặc hở mối hàn chip:\n"
+            "- **Giải pháp đơn giản & hiệu quả**: Hãy lắp thêm **thanh đỡ card đồ họa (GPU Support Bracket)** đi kèm trong hộp card hoặc mua thanh chống chỉnh độ cao đặt nâng nhẹ góc ngoài phía đuôi card vừa khít phương ngang (không đẩy ngược quá cao).\n"
+            "- **Nếu dựng đứng Card đồ họa (Vertical Mount)**: Cần chọn dây cáp nối dài **PCIe Riser đúng chuẩn tốc độ (PCIe 4.0 hoặc 5.0)** và đảm bảo mặt kính Case vẫn còn khoảng trống tối thiểu 2–3 cm phía trước quạt card để GPU không bị ngạt gió."
+        ),
+        follow_ups=(
+            "RTX 5090 có mấy loại và nặng/dài bao nhiêu mm?",
+            "Làm sao chắc chắn GPU và tản nhiệt lắp vừa vỏ case?",
+            "Lắp quạt vỏ case theo hướng nào để tối ưu luồng gió?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="first_boot_post_checklist",
+        pillar="Lắp ráp & Khởi động lần đầu",
+        title="Checklist trước khi bấm nút nguồn lần đầu (First Boot)",
+        phrases=(
+            "khoi dong lan dau",
+            "bat nguon lan dau",
+            "first boot",
+            "truoc khi bat may",
+            "checklist lap xong",
+        ),
+        keywords=("lan dau", "bat nguon", "post", "checklist", "ram", "ong dan", "cong tac"),
+        related_categories=("Mainboard", "PSU", "RAM"),
+        answer=(
+            "Sau khi lắp xong toàn bộ linh kiện và trước khi nhấn nút nguồn lần đầu, bạn hãy rà nhanh 5 điểm chốt sau trong 30 giây:\n"
+            "1. **Nilon & vật cản**: Đã bóc tem đáy tản nhiệt và dọn sạch ốc vít/dây rút rơi bên trong Case.\n"
+            "2. **RAM & GPU**: Hai lẫy khóa khe RAM đã sập thẳng hàng kêu *tách*; card đồ họa đã khóa ngàm PCIe và bắt đủ ốc vào khung Case.\n"
+            "3. **Đủ 4 nhóm dây nguồn chính**: `24-pin ATX` Mainboard, `8-pin EPS` CPU góc trên trái, dây nguồn phụ GPU (cắm khít khớp `12V-2x6` hoặc đủ đầu 8-pin), và quạt tản nhiệt cắm vào chân `CPU_FAN`.\n"
+            "4. **Dây màn hình**: Đã cắm vào cổng xuất hình của **GPU rời** (nếu có) và màn hình đã bật đúng ngõ vào Input.\n"
+            "5. **Gạt công tắc phía sau PSU sang vị trí `I` (ON)**, sau đó bật máy và **kiên nhẫn chờ 30–90 giây** ở lần boot đầu tiên nếu chạy RAM **DDR5** vì Mainboard đang thực hiện cân chỉnh bộ nhớ (*Memory Training*)."
+        ),
+        follow_ups=(
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+            "Tại sao PC chạy RAM DDR5 / AM5 bật lần đầu chờ lâu mới lên hình?",
+            "Sau khi cài Windows xong cần làm những bước nào?",
+        ),
+    ),
+
+    # =========================================================================
+    # PILLAR 5: CHẨN ĐOÁN LỖI KHỞI ĐỘNG & SỰ CỐ PHẦN CỨNG (6)
+    # =========================================================================
+    PlaybookEntry(
+        entry_id="fans_spin_no_display",
+        pillar="Chẩn đoán lỗi & Sự cố",
+        title="Bật máy quạt quay nhưng không lên hình (No Display)",
+        phrases=(
+            "quat quay nhung khong len hinh",
+            "khong len hinh",
+            "bat may khong len man",
+            "ez debug led",
+            "den bao loi main",
+            "no signal",
+        ),
+        keywords=("quat quay", "khong len hinh", "ez debug", "led", "dram", "vga", "cpu", "boot", "ram"),
+        related_categories=("Mainboard", "RAM", "GPU"),
+        answer=(
+            "Đây là tình huống rất thường gặp khi mới lắp máy hoặc sau khi tháo lắp vệ sinh. Bạn hãy nhìn ngay vào cụm **4 đèn báo lỗi `EZ Debug LED` (`CPU`, `DRAM`, `VGA`, `BOOT`)** trên Mainboard để khoanh vùng chính xác:\n"
+            "- **Đèn `DRAM` sáng (lỗi phổ biến nhất)**: 80% do **cắm RAM chưa sát hết ngàm**. Hãy tắt nguồn, tháo RAM ra lau nhẹ chân đồng, rồi ấn đều hai đầu thanh RAM xuống tới khi nghe tiếng *tách* ở cả hai bên khóa. Thử test từng thanh một nếu chạy 2 thanh.\n"
+            "- **Đèn `CPU` sáng**: Kiểm tra xem bạn có **quên cắm dây nguồn phụ `CPU 8-pin (4+4)`** ở góc trên Mainboard không, hoặc Mainboard đời cũ đang thiếu BIOS cho CPU mới.\n"
+            "- **Đèn `VGA` sáng**: Kiểm tra lại xem đã cắm đủ dây nguồn phụ cho GPU chưa và **dây màn hình (HDMI/DP) đã cắm đúng vào cổng trên Card đồ họa** hay lỡ cắm nhầm lên Mainboard.\n"
+            "- **Không có đèn báo**: Thử gạt reset CMOS (tháo pin tròn CR2032 trên Mainboard khi đã rút điện nguồn 3–5 phút rồi lắp lại)."
+        ),
+        follow_ups=(
+            "Tại sao PC chạy RAM DDR5 / AM5 bật lần đầu chờ lâu mới lên hình?",
+            "Cắm dây màn hình vào Mainboard hay Card đồ họa?",
+            "Bấm nút nguồn máy không lên điện chút nào thì kiểm tra gì?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="pc_no_power_at_all",
+        pillar="Chẩn đoán lỗi & Sự cố",
+        title="Bấm nút nguồn PC không phản hồi, quạt không quay",
+        phrases=(
+            "khong len dien",
+            "bam nut nguon khong chay",
+            "quat khong quay",
+            "khong vao dien",
+            "may khong co tin hieu dien",
+        ),
+        keywords=("nut nguon", "khong chay", "khong len dien", "psu", "24-pin", "power sw"),
+        related_categories=("PSU", "Mainboard", "Case"),
+        answer=(
+            "Khi nhấn nút nguồn mà cả hệ thống hoàn toàn im lặng (không quay quạt, không sáng đèn), hãy kiểm tra theo 4 bước loại trừ nhanh:\n"
+            "1. **Kiểm tra nguồn cấp ngoài & công tắc PSU**: Đảm bảo ổ cắm tường có điện, dây nguồn PSU ấn chặt hết cỡ và công tắc phía sau bộ nguồn đang ở nấc **`I` (ON)**, không phải `O`.\n"
+            "2. **Kiểm tra dây `POWER SW`**: Xác nhận hai chân `POWER SW` từ nút bấm vỏ Case đã cắm đúng cặp chân trong cụm `F_PANEL` theo sách hướng dẫn Mainboard (thử rút ra dùng đầu tua-vít chạm nhẹ 2 chân đó xem máy có kích nguồn không — nếu kích được là hỏng nút Case).\n"
+            "3. **Ấn chặt lại đầu dây `24-pin ATX`** ở cả đầu Mainboard lẫn đầu bộ nguồn (nếu dùng PSU Modular).\n"
+            "4. **Kiểm tra chạm mạch (Short circuit)**: Nếu PSU kêu *tạch* một tiếng rồi ngắt ngay, nhiều khả năng có ốc vít rơi hoặc trụ Standoff lắp thừa chạm vào lưng Mainboard."
+        ),
+        follow_ups=(
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+            "Phân biệt dây nguồn CPU, GPU, 24-pin và cụm F_PANEL thế nào?",
+            "Lắp ốc đệm đồng Standoff sao cho không bị chập Mainboard?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="ddr5_long_boot_memory_training",
+        pillar="Chẩn đoán lỗi & Sự cố",
+        title="PC DDR5 / AMD AM5 sáng đèn DRAM vàng và boot lâu",
+        phrases=(
+            "boot lau",
+            "memory training",
+            "den dram vang",
+            "memory context restore",
+            "am5 khoi dong lau",
+            "ddr5 khoi dong lau",
+        ),
+        keywords=("boot lau", "ddr5", "am5", "training", "dram", "expo", "bios"),
+        related_categories=("RAM", "Mainboard"),
+        answer=(
+            "Trên các hệ thống dùng **RAM DDR5** (đặc biệt nền tảng **AMD AM5** và Intel đời mới), lần khởi động đầu tiên hoặc sau khi đổi thiết lập RAM, Mainboard sẽ tự chạy quy trình **Memory Training** để dò độ trễ ổn định — khiến máy sáng đèn vàng DRAM và đứng màn đen từ **45 giây tới 2–3 phút**.\n"
+            "- **Cách xử lý**: Tuyệt đối đừng vội rút điện giữa chừng; hãy chờ máy tự boot qua được 1 lần.\n"
+            "- **Cách rút ngắn thời gian boot các lần sau xuống 10–15 giây**: Vào **BIOS** và bật tính năng **`Memory Context Restore`** (nằm trong mục *DRAM Timing / Overclocking*) kết hợp cập nhật **BIOS mới nhất** của hãng Mainboard."
+        ),
+        follow_ups=(
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+            "Sau khi cài Windows xong cần làm những bước nào?",
+            "Khi nào cần cập nhật BIOS và update thế nào cho an toàn?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="pc_shuts_down_under_load",
+        pillar="Chẩn đoán lỗi & Sự cố",
+        title="Máy tự sập nguồn khi chơi game hoặc chạy tải nặng",
+        phrases=(
+            "sap nguon khi choi game",
+            "tu tat may khi choi game",
+            "tai nang bi tat",
+            "daisy chain",
+            "sut ap nguon",
+        ),
+        keywords=("sap nguon", "tu tat", "choi game", "tai nang", "psu", "qua nhiet", "day chia"),
+        related_categories=("PSU", "GPU", "Cooling"),
+        answer=(
+            "Tình trạng máy dùng nhẹ bình thường nhưng cứ vào game nặng hoặc render là **tắt phụt như rút phích cắm** thường xuất phát từ **3 nguyên nhân cốt lõi**:\n"
+            "1. **Bộ nguồn (PSU) hụt tải hoặc xuống cấp**: Công suất PSU không chịu nổi xung đỉnh (*Power Excursion*) của GPU. Giải pháp: nâng cấp nguồn đúng công suất khuyến nghị từ hãng.\n"
+            "2. **Cắm dây chia nhánh (Daisy-chain / Piggyback) cho GPU 2–3 đầu 8-pin**: Thay vì dùng 1 sợi dây tách làm 2 đầu cắm vào card công suất lớn, hãy đi **2–3 sợi dây PCIe độc lập** trực tiếp từ bộ nguồn (hoặc dùng 1 sợi chuẩn `12V-2x6` trực tiếp).\n"
+            "3. **Cơ chế bảo vệ quá nhiệt CPU**: Kiểm tra nhiệt độ bằng HWiNFO64; nếu CPU vọt trên 100–105°C ngay khi vào tải, cần kiểm tra lại tản nhiệt hoặc bơm AIO."
+        ),
+        follow_ups=(
+            "Cần bộ nguồn (PSU) công suất bao nhiêu là đủ?",
+            "Chuẩn nguồn ATX 3.1 và dây 12V-2x6 là gì?",
+            "Xử lý CPU/GPU quá nóng 90–100°C như thế nào?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="ssd_not_detected_bios_win",
+        pillar="Chẩn đoán lỗi & Sự cố",
+        title="Lắp thêm SSD mới nhưng Windows không hiện ổ đĩa",
+        phrases=(
+            "khong hien o cung",
+            "khong nhan ssd",
+            "ssd moi khong hien",
+            "disk management",
+            "cai win khong thay o",
+        ),
+        keywords=("ssd", "khong hien", "o dia", "disk management", "gpt", "bios", "m.2"),
+        related_categories=("Storage", "Mainboard"),
+        answer=(
+            "Nếu bạn lắp thêm SSD M.2 mới mà chưa thấy hiện trong *This PC*, đừng vội nghĩ ổ bị hỏng — 90% ổ cứng mới nguyên seal **chưa được phân vùng (Unallocated)**:\n"
+            "1. **Kiểm tra trong Windows**: Nhấp chuột phải vào nút Start -> chọn **Disk Management**. Nếu thấy thanh ổ đĩa mới báo *Unknown / Not Initialized / Unallocated*, hãy chuột phải **Initialize Disk -> chọn chuẩn `GPT`**, sau đó chuột phải vào vùng đen chọn **New Simple Volume** để định dạng NTFS và gán ký tự ổ (D:, E:).\n"
+            "2. **Nếu cả BIOS lẫn Disk Management đều không thấy**: Kiểm tra lại trong sách Mainboard xem khe M.2 bạn gắn có bị **chia sẻ băng thông (disable)** khi đang cắm cổng SATA nào không, hoặc tháo ra lắp lại khít góc nghiêng rồi vặn ốc giữ đúng cách."
+        ),
+        follow_ups=(
+            "Chuẩn PCIe 5.0 khác PCIe 4.0 ở điểm nào?",
+            "Sau khi cài Windows xong cần làm những bước nào?",
+            "Cài Windows bị thiếu driver không nhận SSD Intel VMD xử lý sao?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="bsod_ram_xmp_instability",
+        pillar="Chẩn đoán lỗi & Sự cố",
+        title="Bật XMP/EXPO bị màn hình xanh (BSOD) hoặc không boot được",
+        phrases=(
+            "man hinh xanh",
+            "bsod",
+            "bat xmp bi loi",
+            "bat expo khong len",
+            "loi ram xmp",
+        ),
+        keywords=("xmp", "expo", "bsod", "man hinh xanh", "ram", "xung", "a2 b2", "bios"),
+        related_categories=("RAM", "Mainboard"),
+        answer=(
+            "Khi bật **XMP (Intel)** hoặc **EXPO (AMD)** mà gặp lỗi màn hình xanh hoặc tự reset vòng lặp, nguyên nhân thường là bộ điều khiển nhớ (IMC) chưa ổn định ở mức xung cao:\n"
+            "1. **Kiểm tra đúng khe cắm**: Đảm bảo 2 thanh RAM đang cắm ở khe **`A2` và `B2`** (khe số 2 và 4 tính từ CPU) — cắm sai khe A1/B1 rất khó chạy được xung XMP.\n"
+            "2. **Cập nhật BIOS mới nhất**: Hãng Mainboard thường xuyên phát hành bản cập nhật AGESA / Microcode để cải thiện độ tương thích RAM tốc độ cao.\n"
+            "3. **Hạ nhẹ 1 nấc xung nhịp**: Nếu kit RAM 6400MHz hoặc 7200MHz không ổn định (hoặc bạn đang chạy 4 thanh RAM), hãy bật XMP rồi chỉnh tay `DRAM Frequency` xuống **6000MHz** (hoặc 5600MHz) — hệ thống sẽ ổn định 100%."
+        ),
+        follow_ups=(
+            "Nên cắm 1 thanh RAM hay 2 thanh Dual-Channel?",
+            "Sau khi cài Windows xong cần làm những bước nào?",
+            "Khi nào cần cập nhật BIOS và update thế nào cho an toàn?",
+        ),
+    ),
+
+    # =========================================================================
+    # PILLAR 6: CÀI WINDOWS, TỐI ƯU BIOS & BẢO DƯỠNG (4)
+    # =========================================================================
+    PlaybookEntry(
+        entry_id="post_windows_checklist",
+        pillar="Tối ưu Windows & BIOS",
+        title="Những bước cần làm ngay sau khi cài Windows xong",
+        phrases=(
+            "sau khi cai windows",
+            "cai win xong lam gi",
+            "cai windows xong can lam",
+            "toi uu may moi",
+            "bat xmp",
+            "bat expo",
+        ),
+        keywords=("windows", "cai win", "driver", "chipset", "xmp", "expo", "hz", "resizable bar", "nhiet do"),
+        related_categories=("Mainboard", "GPU", "RAM"),
+        answer=(
+            "Sau khi cài Windows cho dàn máy mới, bạn hãy thực hiện ngay **3 bước cốt lõi** (cộng thêm 2 tinh chỉnh nhỏ) để máy chạy đúng 100% hiệu năng:\n"
+            "1. **Cài đầy đủ Driver gốc từ trang chủ hãng**: Cài **Driver Chipset** (Intel/AMD từ trang Mainboard), **Driver Wi-Fi/LAN/Audio** và tải **NVIDIA App / AMD Adrenalin** để cài driver mới nhất cho Card đồ họa — đừng phó mặc hoàn toàn cho Windows Update.\n"
+            "2. **Vào BIOS bật `XMP` (Intel) hoặc `EXPO` (AMD)**: Mặc định RAM DDR4/DDR5 mới gắn chỉ chạy ở mức cơ bản (2133MHz / 4800MHz), bật XMP/EXPO giúp RAM chạy đúng bus thiết kế (3200MHz / 6000MHz+); sẵn tiện bật luôn **`Above 4G Decoding` & `Resizable BAR`** để GPU tăng thêm FPS.\n"
+            "3. **Chỉnh tần số quét màn hình & kiểm tra nhiệt độ**: Vào *Settings -> Display -> Advanced display* đổi từ 60Hz lên đúng mức tối đa của màn hình (144Hz/165Hz/240Hz), rồi mở **HWiNFO64** chạy thử game nhẹ/nặng vài phút để chắc chắn nhiệt độ CPU/GPU ổn định."
+        ),
+        follow_ups=(
+            "Bật XMP/EXPO bị màn hình xanh (BSOD) thì xử lý sao?",
+            "Undervolt là gì và chỉnh Fan Curve thế nào cho hợp lý?",
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="bios_update_safety",
+        pillar="Tối ưu Windows & BIOS",
+        title="Khi nào nên cập nhật BIOS và cách flash an toàn",
+        phrases=(
+            "cap nhat bios",
+            "update bios",
+            "flash bios",
+            "q-flash plus",
+            "bios flashback",
+        ),
+        keywords=("bios", "update", "cap nhat", "flashback", "mat dien", "usb"),
+        related_categories=("Mainboard", "CPU"),
+        answer=(
+            "BIOS không nhất thiết phải cập nhật liên tục nếu máy bạn đang chạy hoàn toàn ổn định, nhưng **nên cập nhật ngay** trong các trường hợp: lắp CPU thế hệ mới lên mainboard đời trước, cải thiện độ ổn định RAM DDR5, hoặc vá các lỗi điện áp/vi mã quan trọng của hãng (như bản vá microcode Intel).\n"
+            "- **Cách cập nhật an toàn nhất**:\n"
+            "  1. Tải đúng file BIOS theo **tên chính xác + phiên bản PCB (Rev)** của Mainboard, giải nén vào **USB định dạng FAT32**.\n"
+            "  2. Vào trực tiếp tiện ích trong BIOS (`EZ Flash` của ASUS, `M-Flash` của MSI, `Q-Flash` của Gigabyte) — tránh flash BIOS qua phần mềm chạy trên Windows nếu không cần thiết.\n"
+            "  3. Nếu Mainboard chưa nhận CPU mới để vào được màn hình BIOS, hãy dùng tính năng **`BIOS Flashback` / `Q-Flash Plus`** (chỉ cần cấp nguồn 24-pin + USB đúng cổng quy định, không cần gắn CPU/RAM).\n"
+            "  4. Tuyệt đối **không ngắt điện** trong suốt 3–5 phút máy đang nạp BIOS."
+        ),
+        follow_ups=(
+            "Làm sao biết CPU có lắp vừa Mainboard không?",
+            "Bật XMP/EXPO bị màn hình xanh (BSOD) thì xử lý sao?",
+            "Sau khi cài Windows xong cần làm những bước nào?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="undervolt_and_fan_curve",
+        pillar="Tối ưu Windows & BIOS",
+        title="Undervolt GPU/CPU và tinh chỉnh Fan Curve cho máy mát, êm",
+        phrases=(
+            "undervolt",
+            "fan curve",
+            "giam on quat",
+            "quat keu to",
+            "chinh toc do quat",
+        ),
+        keywords=("undervolt", "fan curve", "quat", "on", "mat", "pwm", "bios", "afterburner"),
+        related_categories=("Cooling", "GPU", "CPU"),
+        answer=(
+            "**Undervolt** và chỉnh **Fan Curve** là hai thủ thuật tối ưu cực hay giúp máy **mát hơn 5–10°C, tiết kiệm điện và chạy êm hơn** mà hầu như không giảm hiệu năng:\n"
+            "- **Fan Curve (đường cong tốc độ quạt)**: Thay vì để quạt Case/CPU hú rít lên xuống thất thường theo từng nhịp mở app (chế độ mặc định), hãy vào mục `Fan Control` trong BIOS đặt đồ thị mượt mà: dưới **55°C giữ quạt ở mức 30–40% êm ái**, từ **65–80°C tăng dần lên 65–80%**, và trên **85°C mới chạy 100%**.\n"
+            "- **Undervolt**: Hạ nhẹ điện áp cấp (Voltage) khi giữ nguyên xung nhịp (qua *MSI Afterburner* cho GPU hoặc *Adaptive Offset / PBO Curve Optimizer* cho CPU). Cách này giảm đáng kể lượng nhiệt dư thừa và hạn chế hiện tượng tụt xung do quá nhiệt."
+        ),
+        follow_ups=(
+            "Xử lý CPU/GPU quá nóng 90–100°C như thế nào?",
+            "Lắp quạt vỏ case theo hướng nào để tối ưu luồng gió?",
+            "Nên dùng tản nhiệt khí hay tản nhiệt nước (AIO)?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="pc_cleaning_maintenance",
+        pillar="Tối ưu Windows & BIOS",
+        title="Vệ sinh PC định kỳ và chu kỳ thay keo tản nhiệt",
+        phrases=(
+            "ve sinh pc",
+            "bao lau ve sinh",
+            "thay keo bao lau",
+            "xịt bui may tinh",
+            "bao duong pc",
+        ),
+        keywords=("ve sinh", "bui", "bao duong", "thay keo", "xit khi", "may hut bui"),
+        related_categories=("Case", "Cooling"),
+        answer=(
+            "Bảo dưỡng đúng cách giúp PC giữ nhiệt độ ổn định như lúc mới mua và kéo dài tuổi thọ quạt/linh kiện:\n"
+            "- **Lưới lọc bụi Case**: Vệ sinh **1–3 tháng/lần** (tháo ra rửa nước sạch, phơi khô hoàn toàn rồi lắp lại).\n"
+            "- **Thổi bụi bên trong máy**: Mỗi **6 tháng/lần** dùng bình khí nén hoặc máy thổi bụi chuyên dụng. **Mẹo cực quan trọng**: Khi thổi bụi vào quạt GPU hoặc quạt Case, hãy **lấy tay giữ cố định cánh quạt không cho quay tít ngược chiều**, tránh phát sinh dòng điện ngược làm hỏng mạch hoặc mòn trục bi quạt (và không dùng máy hút bụi gia đình đầu nhựa dễ tích tĩnh điện chạm mạch).\n"
+            "- **Thay keo tản nhiệt CPU**: Chu kỳ **1.5 – 2 năm/lần**, hoặc sớm hơn nếu thấy nhiệt độ idle/tải nặng tăng bất thường trên 10°C so với trước."
+        ),
+        follow_ups=(
+            "Có cần mua thêm keo tản nhiệt rời không?",
+            "Lắp quạt vỏ case theo hướng nào để tối ưu luồng gió?",
+            "Xử lý CPU/GPU quá nóng 90–100°C như thế nào?",
+        ),
+    ),
+
+    # =========================================================================
+    # PILLAR 7: PHẦN CỨNG NHÚNG & EDGE AI TRONG KHO TÀI LIỆU (2)
+    # =========================================================================
+    PlaybookEntry(
+        entry_id="iot_power_and_voltage_safety",
+        pillar="Phần cứng Nhúng & IoT",
+        title="An toàn điện áp logic 3.3V vs 5V & nguồn cấp cho mạch IoT",
+        phrases=(
+            "3.3v va 5v",
+            "dien ap gpio",
+            "cap nguon esp32",
+            "cap nguon raspberry pi",
+            "logic 3.3v",
+            "mach nhung iot",
+        ),
+        keywords=("esp32", "stm32", "raspberry", "arduino", "jetson", "3.3v", "5v", "gpio", "iot"),
+        related_categories=("IoT",),
+        answer=(
+            "Khi làm việc với bo mạch nhúng trong kho dữ liệu (**ESP32-S3, STM32, Raspberry Pi 5, NVIDIA Jetson**), lỗi dễ làm cháy chip nhất là **nhầm lẫn mức điện áp logic GPIO và nguồn cấp**:\n"
+            "- **Mức logic GPIO**: ESP32, STM32, Raspberry Pi và Jetson đều sử dụng **mức logic `3.3V`** (một số chân STM32 có đánh dấu `5V-tolerant`, nhưng ESP32/Raspberry Pi thì **KHÔNG**). Nếu nối trực tiếp tín hiệu TX/cảm biến **5V** (từ Arduino Uno hoặc cảm biến công nghiệp) vào chân GPIO 3.3V, phải đi qua **mạch chuyển mức logic (Logic Level Shifter)** hoặc cầu phân áp.\n"
+            "- **Nguồn cấp ổn định dòng cao**: Raspberry Pi 5 cần adapter **USB-C PD 5V/5A (27W)** để cấp đủ dòng cho cổng USB/NVMe; Jetson Orin Nano Super chạy nguồn DC **9V–20V**; tuyệt đối không cấp tải động cơ/servo trực tiếp từ chân 3.3V của vi điều khiển."
+        ),
+        follow_ups=(
+            "So sánh chạy AI trên NVIDIA Jetson Orin Nano Super vs GPU PC RTX",
+            "Liệt kê các bo mạch IoT trong kho dữ liệu",
+            "Jetson Orin Nano Super hỗ trợ nguồn và RAM bao nhiêu?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="edge_ai_jetson_vs_gpu_pc",
+        pillar="Phần cứng Nhúng & IoT",
+        title="Chọn chạy AI cục bộ: NVIDIA Jetson Edge vs PC lắp GPU RTX",
+        phrases=(
+            "jetson hay gpu",
+            "jetson vs rtx",
+            "chay ai cuc bo",
+            "edge ai",
+            "jetson orin nano",
+        ),
+        keywords=("jetson", "orin", "edge ai", "rtx", "ai", "top", "vram", "watt"),
+        related_categories=("IoT", "GPU"),
+        answer=(
+            "Tùy bài toán triển khai AI tại biên hay huấn luyện/suy luận mô hình lớn mà chọn kiến trúc phù hợp:\n"
+            "- **NVIDIA Jetson Orin Nano Super (8GB LPDDR5, 67 TOPS AI)**: Nhỏ gọn, tiêu thụ cực ít điện (**7W–25W**), lý tưởng nhúng trực tiếp lên robot, camera thông minh, thiết bị IoT hiện trường 24/7 với các model nhẹ (YOLO, Vision nhỏ, LLM 1.5B–3B lượng tử hóa).\n"
+            "- **PC gắn GPU NVIDIA RTX (như RTX 3060 12GB, RTX 5080 16GB, RTX 5090 32GB GDDR7)**: Băng thông bộ nhớ gấp hàng chục lần, VRAM rộng rãi để chạy **LLM 7B–32B, tạo ảnh Diffusion/Video hoặc tinh chỉnh LoRA** với tốc độ cao — đổi lại kích thước lớn và cần nguồn PC từ 650W–1000W+."
+        ),
+        follow_ups=(
+            "RTX 5090 có mấy loại và thông số ra sao?",
+            "Build cấu hình PC chạy AI & Deep Learning với RTX 5090",
+            "Lưu ý an toàn điện áp 3.3V vs 5V cho mạch IoT",
+        ),
+    ),
+)
+
+
+_GREETING_RE = re.compile(
+    r"^(?:xin\s+chao|chao\s+(?:ban|ad|em|anh|tro\s+ly|chatbot)|hello|hi|hey|ban\s+(?:lam|ho\s+tro|tu\s+van)\s+duoc\s+gi|ban\s+la\s+ai|giup\s+(?:minh|toi)\s+voi)[!?.~\s]*$",
+    re.IGNORECASE,
+)
+
+
+class ExpertPlaybookEngine:
+    """Matches practical PC assembly, budgeting, cooling & troubleshooting queries."""
+
+    def __init__(self, entries: tuple[PlaybookEntry, ...] = _PLAYBOOK_ENTRIES) -> None:
+        self.entries = entries
+
+    @staticmethod
+    def is_greeting_or_intro(query_text: str) -> bool:
+        q_fold = fold_vi(query_text).strip()
+        if not q_fold:
+            return False
+        if _GREETING_RE.match(q_fold):
+            return True
+        if len(q_fold.split()) <= 8 and any(
+            g in q_fold
+            for g in ("ban lam duoc gi", "ban ho tro duoc gi", "huong dan su dung chatbot", "ban giup duoc gi")
+        ):
+            return True
+        return False
+
+    def match(self, query_text: str, max_hits: int = 2) -> list[tuple[PlaybookEntry, float]]:
+        """Scores all 36 consulting scenarios and returns top matching entries."""
+        q_fold = fold_vi(query_text)
+        scored: list[tuple[PlaybookEntry, float]] = []
+
+        for entry in self.entries:
+            score = 0.0
+            phrase_hits = 0
+            for phrase in entry.phrases:
+                if phrase in q_fold:
+                    phrase_hits += 1
+                    score += 4.5 + min(3.0, 0.12 * len(phrase))
+
+            kw_hits = 0
+            for kw in entry.keywords:
+                if len(kw) <= 3:
+                    hit = bool(re.search(rf"\b{re.escape(kw)}\b", q_fold))
+                else:
+                    hit = kw in q_fold
+                if hit:
+                    kw_hits += 1
+                    score += 1.25
+
+            if score >= 4.0 or (phrase_hits >= 1) or (kw_hits >= 4):
+                scored.append((entry, round(score, 2)))
+
+        scored.sort(key=lambda pair: -pair[1])
+        if not scored:
+            return []
+
+        results = [scored[0]]
+        for cand_entry, cand_score in scored[1:]:
+            if len(results) >= max_hits:
+                break
+            # Include second distinct topic only when strongly signaled (compound question)
+            if cand_score >= 4.8 and cand_entry.entry_id != results[0][0].entry_id:
+                results.append((cand_entry, cand_score))
+        return results
