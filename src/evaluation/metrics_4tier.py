@@ -469,3 +469,30 @@ def cohen_kappa_score(annotator_a: list[int], annotator_b: list[int]) -> float:
     if abs(1.0 - p_e) < 1e-12:
         return 1.0 if abs(1.0 - p_o) < 1e-12 else 0.0
     return round((p_o - p_e) / (1.0 - p_e), 4)
+
+
+def compute_rouge_l(reference: str, prediction: str) -> float:
+    """Computes auxiliary token-level ROUGE-L F1 score (Mục 10.2)."""
+    ref_tokens = normalize_for_eval(reference).split()
+    pred_tokens = normalize_for_eval(prediction).split()
+    if not ref_tokens or not pred_tokens:
+        return 0.0
+
+    m, n = len(ref_tokens), len(pred_tokens)
+    prev = [0] * (n + 1)
+    for i in range(1, m + 1):
+        curr = [0] * (n + 1)
+        ri = ref_tokens[i - 1]
+        for j in range(1, n + 1):
+            if ri == pred_tokens[j - 1]:
+                curr[j] = prev[j - 1] + 1
+            else:
+                curr[j] = prev[j] if prev[j] >= curr[j - 1] else curr[j - 1]
+        prev = curr
+
+    lcs = prev[n]
+    if lcs == 0:
+        return 0.0
+    prec = lcs / float(n)
+    rec = lcs / float(m)
+    return round((2.0 * prec * rec) / (prec + rec), 4)

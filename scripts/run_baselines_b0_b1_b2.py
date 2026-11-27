@@ -114,6 +114,8 @@ def run_single_baseline(
                 "User_Query_Text": rec["User_Query_Text"],
                 "Ground_Truth_Doc_IDs": rec.get("Ground_Truth_Doc_IDs"),
                 "answer": pred["answer"],
+                "route_state": pred.get("route_state"),
+                "vqe": pred.get("vqe"),
                 "detected_visual_sku": pred.get("detected_visual_sku"),
                 "retrieved_doc_ids": pred.get("retrieved_doc_ids", []),
                 "retrieved_trace": pred.get("retrieved_trace", []),

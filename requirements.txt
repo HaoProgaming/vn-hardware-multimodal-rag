@@ -1,0 +1,6 @@
+-r requirements-common.txt
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+scikit-learn>=1.5.0
+matplotlib>=3.9.0

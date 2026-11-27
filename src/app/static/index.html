@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trợ lý Ảo Phần Cứng Đa Phương Thức — Adaptive Multimodal RAG</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1324;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 { font-size: 1.05rem; font-weight: 700; color: #f8fafc; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .badge {
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: var(--accent);
+    }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr);
+      gap: 16px;
+      padding: 16px 22px;
+      max-width: 1520px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .card-hdr {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.45);
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+    #chatLog {
+      flex: 1;
+      min-height: 430px;
+      max-height: 62vh;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg {
+      max-width: 92%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      line-height: 1.5;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: #1d4ed8;
+      color: #ffffff;
+    }
+    .msg.bot {
+      align-self: flex-start;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .msg img.thumb {
+      max-width: 240px;
+      border-radius: 6px;
+      margin-top: 8px;
+      border: 1px solid var(--border);
+      display: block;
+    }
+    .meta-strip {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .pill {
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.TEXT_ONLY { color: var(--green); border-color: rgba(34, 197, 94, 0.4); }
+    .pill.VISUAL_REQUIRED { color: var(--accent); border-color: rgba(56, 189, 248, 0.4); }
+    .pill.BLURRY_OR_IRRELEVANT { color: var(--amber); border-color: rgba(245, 158, 11, 0.5); }
+    details.cites {
+      margin-top: 10px;
+      background: rgba(30, 41, 59, 0.5);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.8rem;
+    }
+    details.cites summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+    .cite-item {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      color: #cbd5e1;
+    }
+    .composer {
+      border-top: 1px solid var(--border);
+      padding: 12px 16px;
+      background: var(--panel-2);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .quick-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      font-size: 0.75rem;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent); color: var(--accent); }
+    .input-row { display: flex; gap: 8px; align-items: center; }
+    textarea {
+      flex: 1;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      resize: none;
+      min-height: 44px;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+    select, button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    button.primary {
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #fff;
+      font-weight: 600;
+    }
+    button.primary:hover { background: #0369a1; }
+    .dropzone {
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .dropzone.drag { border-color: var(--accent); color: var(--accent); }
+    .telemetry-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+    .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .stat-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .stat-lbl { font-size: 0.74rem; color: var(--muted); }
+    .stat-val { font-size: 1.15rem; font-weight: 700; margin-top: 3px; color: #f8fafc; }
+    .bar-wrap { display: flex; flex-direction: column; gap: 7px; }
+    .bar-row { font-size: 0.78rem; }
+    .bar-track {
+      height: 8px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 3px;
+    }
+    .bar-fill { height: 100%; background: var(--accent); transition: width 0.25s ease; }
+    .trace-list {
+      max-height: 220px;
+      overflow-y: auto;
+      font-size: 0.76rem;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .trace-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>VN Hardware Multimodal RAG — Trợ lý Kỹ thuật Phần cứng</h1>
+      <div style="font-size:0.78rem;color:var(--muted);">Khóa luận KLTN: Adaptive Routing (ViSoBERT + Laplacian) + VQE + Hybrid RAG + Grounded Qwen2.5</div>
+    </div>
+    <div class="badges" id="healthBadges">
+      <span class="badge">Đang kiểm tra hệ thống...</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="card-hdr">
+        <span>Hội thoại Đa phương thức (Văn bản + Ảnh + Giọng nói)</span>
+        <div>
+          <label style="font-size:0.78rem;color:var(--muted);margin-right:6px;">Cấu hình:</label>
+          <select id="variantSelect">
+            <option value="P" selected>P — Đề xuất (4 pha)</option>
+            <option value="B1">B1 — Text + Hybrid RAG</option>
+            <option value="B2">B2 — Standalone VLM (No RAG)</option>
+            <option value="B0">B0 — Text-only LLM</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="chatLog">
+        <div class="msg bot">Xin chào! Hãy nhập câu hỏi thông số phần cứng (ví dụ RTX 5090, Ryzen 9 9950X3D, Z890) hoặc kéo thả ảnh chụp tem nhãn linh kiện để hệ thống tự động định tuyến, trích xuất VQE và đối chiếu tài liệu [Doc_ID].</div>
+      </div>
+
+      <div class="composer">
+        <div class="quick-chips">
+          <button class="chip" onclick="fillSample('Card ROG-OC-RTX5090-32GB tiêu thụ TDP bao nhiêu W và dài mấy mm?')">Mẫu T1: RTX 5090 TDP/mm</button>
+          <button class="chip" onclick="fillSample('Card đồ họa trong ảnh này dùng đầu cấp nguồn gì và dài bao nhiêu mm?')">Mẫu T2: Hỏi qua ảnh</button>
+          <button class="chip" onclick="fillSample('Thông số pin sạc nhanh của điện thoại iPhone 16 Pro Max là bao nhiêu W?')">Mẫu T3a: Ngoài miền</button>
+        </div>
+
+        <div class="dropzone" id="dropzone">
+          <span id="imgLabel">Kéo thả ảnh linh kiện (.png/.jpg) vào đây hoặc chọn tệp</span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="file" id="imageInput" accept="image/*" style="display:none;" />
+            <button type="button" onclick="document.getElementById('imageInput').click()">Chọn ảnh</button>
+            <button type="button" onclick="clearImage()">Xóa ảnh</button>
+          </div>
+        </div>
+
+        <div class="input-row">
+          <textarea id="queryInput" placeholder="Nhập câu hỏi phần cứng tiếng Việt..."></textarea>
+          <button type="button" id="micBtn" title="Nhập giọng nói (Web Speech vi-VN)" onclick="toggleMic()">Mic</button>
+          <button type="button" class="primary" onclick="sendChat()">Gửi</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="card">
+      <div class="card-hdr">
+        <span>Telemetry Dashboard (Thời gian thực)</span>
+        <button type="button" style="padding:4px 8px;font-size:0.75rem;" onclick="refreshTelemetry()">Làm mới</button>
+      </div>
+      <div class="telemetry-body">
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="stat-lbl">Tổng lượt truy vấn</div>
+            <div class="stat-val" id="telTotal">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-lbl">Peak VRAM (GB)</div>
+            <div class="stat-val" id="telVram">0.000</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-lbl">Độ trễ TB (ms)</div>
+            <div class="stat-val" id="telLat">0.0 ms</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-lbl">Phân bố Router</div>
+            <div class="stat-val" id="telRoutes" style="font-size:0.78rem;font-weight:500;">—</div>
+          </div>
+        </div>
+
+        <div class="bar-wrap">
+          <div class="bar-row"><span>Pha 1 Router TB: <b id="lblRouter">0 ms</b></span><div class="bar-track"><div id="barRouter" class="bar-fill" style="width:0%;background:#22c55e;"></div></div></div>
+          <div class="bar-row"><span>Pha 2 VQE TB: <b id="lblVqe">0 ms</b></span><div class="bar-track"><div id="barVqe" class="bar-fill" style="width:0%;background:#f59e0b;"></div></div></div>
+          <div class="bar-row"><span>Pha 3 Hybrid RAG TB: <b id="lblRet">0 ms</b></span><div class="bar-track"><div id="barRet" class="bar-fill" style="width:0%;background:#38bdf8;"></div></div></div>
+          <div class="bar-row"><span>Pha 4 Generation TB: <b id="lblGen">0 ms</b></span><div class="bar-track"><div id="barGen" class="bar-fill" style="width:0%;background:#a855f7;"></div></div></div>
+        </div>
+
+        <div>
+          <div style="font-size:0.8rem;color:var(--muted);margin-bottom:6px;">Vết thực thi gần nhất (Trace Log)</div>
+          <div class="trace-list" id="traceList">Chưa có truy vấn.</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    let selectedFile = null;
+    const imgInput = document.getElementById("imageInput");
+    const dropzone = document.getElementById("dropzone");
+
+    imgInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) setFile(e.target.files[0]);
+    });
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("drag");
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+    });
+
+    function setFile(f) {
+      selectedFile = f;
+      document.getElementById("imgLabel").textContent = "Đã chọn ảnh: " + f.name + " (" + Math.round(f.size / 1024) + " KB)";
+    }
+    function clearImage() {
+      selectedFile = null;
+      imgInput.value = "";
+      document.getElementById("imgLabel").textContent = "Kéo thả ảnh linh kiện (.png/.jpg) vào đây hoặc chọn tệp";
+    }
+    function fillSample(text) {
+      document.getElementById("queryInput").value = text;
+    }
+
+    function toggleMic() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { alert("Trình duyệt không hỗ trợ Web Speech API; có thể gửi audio qua POST /api/v1/chat."); return; }
+      const rec = new SR();
+      rec.lang = "vi-VN";
+      rec.onresult = (ev) => { document.getElementById("queryInput").value = ev.results[0][0].transcript; };
+      rec.start();
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+    }
+
+    async function loadHealth() {
+      const r = await fetch("/api/v1/health");
+      const d = await r.json();
+      document.getElementById("healthBadges").innerHTML = `
+        <span class="badge">Profile: ${escapeHtml(d.hardware_profile)}</span>
+        <span class="badge">Mode: ${escapeHtml(d.execution_mode)}</span>
+        <span class="badge">Corpus: ${d.indexed_chunks} chunks</span>
+        <span class="badge">Router: ${d.router_checkpoint_loaded ? "Ready" : "Rule"}</span>
+      `;
+    }
+
+    async function refreshTelemetry() {
+      const r = await fetch("/api/v1/telemetry");
+      const t = await r.json();
+      document.getElementById("telTotal").textContent = t.total_requests;
+      document.getElementById("telVram").textContent = (t.max_peak_vram_gb || 0).toFixed(3);
+      const ml = t.mean_latencies_ms || {};
+      const tot = ml.t_total_ms || 0;
+      document.getElementById("telLat").textContent = tot.toFixed(1) + " ms";
+      document.getElementById("telRoutes").textContent = Object.entries(t.route_counts || {}).map(([k, v]) => k + ": " + v).join(" | ") || "—";
+
+      const scale = Math.max(tot, 1);
+      document.getElementById("lblRouter").textContent = (ml.t_router_ms || 0).toFixed(1) + " ms";
+      document.getElementById("lblVqe").textContent = (ml.t_vqe_ms || 0).toFixed(1) + " ms";
+      document.getElementById("lblRet").textContent = (ml.t_retrieval_ms || 0).toFixed(1) + " ms";
+      document.getElementById("lblGen").textContent = (ml.t_gen_ms || 0).toFixed(1) + " ms";
+      document.getElementById("barRouter").style.width = Math.min(100, (ml.t_router_ms || 0) / scale * 100) + "%";
+      document.getElementById("barVqe").style.width = Math.min(100, (ml.t_vqe_ms || 0) / scale * 100) + "%";
+      document.getElementById("barRet").style.width = Math.min(100, (ml.t_retrieval_ms || 0) / scale * 100) + "%";
+      document.getElementById("barGen").style.width = Math.min(100, (ml.t_gen_ms || 0) / scale * 100) + "%";
+
+      const traces = t.recent_traces || [];
+      document.getElementById("traceList").innerHTML = traces.length ? traces.map(tr => `
+        <div class="trace-item">
+          <div><b>[${escapeHtml(tr.system_variant)}]</b> ${escapeHtml(tr.route_state)} · ${(tr.latency_vram?.t_total_ms || 0).toFixed(1)} ms</div>
+          <div style="color:var(--muted);">${escapeHtml(tr.query_preview || "")}</div>
+        </div>
+      `).join("") : "Chưa có truy vấn.";
+    }
+
+    async function sendChat() {
+      const q = document.getElementById("queryInput").value.trim();
+      const variant = document.getElementById("variantSelect").value;
+      if (!q && !selectedFile) return;
+
+      const log = document.getElementById("chatLog");
+      const uDiv = document.createElement("div");
+      uDiv.className = "msg user";
+      uDiv.textContent = q || "(Gửi hình ảnh linh kiện)";
+      if (selectedFile) {
+        const img = document.createElement("img");
+        img.className = "thumb";
+        img.src = URL.createObjectURL(selectedFile);
+        uDiv.appendChild(img);
+      }
+      log.appendChild(uDiv);
+
+      const form = new FormData();
+      form.append("query_text", q);
+      form.append("system_variant", variant);
+      form.append("session_id", "web-ui");
+      if (selectedFile) form.append("image", selectedFile);
+
+      document.getElementById("queryInput").value = "";
+      const res = await fetch("/api/v1/chat", { method: "POST", body: form });
+      const data = await res.json();
+
+      const bDiv = document.createElement("div");
+      bDiv.className = "msg bot";
+      const lv = data.latency_vram || {};
+      const vqeSku = data.vqe && data.vqe.model_code ? `<span class="pill">VQE SKU: ${escapeHtml(data.vqe.model_code)}</span>` : "";
+      const citesHtml = (data.citations && data.citations.length)
+        ? `<details class="cites"><summary>Nguồn trích dẫn (${data.citations.length} tài liệu Top-k)</summary>${data.citations.map(c => `
+            <div class="cite-item"><b>[${escapeHtml(c.doc_id)}]</b> ${escapeHtml(c.product_name)} (${escapeHtml(c.sku)})<br/><span style="color:var(--muted);">${escapeHtml(c.excerpt)}...</span></div>
+          `).join("")}</details>`
+        : "";
+      bDiv.innerHTML = `
+        <div class="meta-strip">
+          <span class="pill ${escapeHtml(data.route_state)}">${escapeHtml(data.system_variant)} · ${escapeHtml(data.route_state)}</span>
+          <span class="pill">Total: ${(lv.t_total_ms || 0).toFixed(1)} ms</span>
+          ${vqeSku}
+        </div>
+        <div>${escapeHtml(data.answer)}</div>
+        ${citesHtml}
+      `;
+      log.appendChild(bDiv);
+      log.scrollTop = log.scrollHeight;
+      refreshTelemetry();
+    }
+
+    loadHealth();
+    refreshTelemetry();
+  </script>
+</body>
+</html>
