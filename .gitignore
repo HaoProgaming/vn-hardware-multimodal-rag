@@ -1,0 +1,58 @@
+# Python & Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+.ruff_cache/
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# HuggingFace, vLLM & Local Models / Caches
+models/
+checkpoints/
+*.safetensors
+*.bin
+*.pt
+*.onnx
+*.jar
+.cache/
+huggingface_cache/
+
+# Local Vector DB & Heavy Data Artifacts (keep frozen checksums & sample files)
+data/qdrant_local/
+data/raw_specs/*
+!data/raw_specs/.gitkeep
+!data/raw_specs/sample_hardware_specs.json
+data/processed_chunks/*
+!data/processed_chunks/.gitkeep
+!data/processed_chunks/sample_chunks.jsonl
+data/train_val_router/*
+!data/train_val_router/.gitkeep
+
+# Frozen Gold Test Set protection (track checksums & README, avoid leaking unapproved drafts)
+!data/test_gold_frozen/.gitkeep
+!data/test_gold_frozen/checksums.sha256
+
+# Logs & Large Experiment Artifacts
+experiments/*
+!experiments/.gitkeep
+*.log
+*.pid
+
+# Secrets & Environment
+.env
+.env.local
+*.pem
+*.key

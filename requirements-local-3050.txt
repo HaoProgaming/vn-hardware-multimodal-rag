@@ -1,0 +1,10 @@
+# Môi trường Laptop Windows — NVIDIA GeForce RTX 3050 Laptop GPU (4GB VRAM, CUDA 12.x)
+# Lưu ý: Cài PyTorch CUDA trước bằng:
+#   pip install torch>=2.4.0 torchvision --index-url https://download.pytorch.org/whl/cu124
+-r requirements-common.txt
+
+# Lượng tử hóa 4-bit & tối ưu VRAM trên Windows 4GB VRAM (Edge Stress-Test & Sanity Check)
+bitsandbytes>=0.44.1
+einops>=0.8.0
+safetensors>=0.4.5
+huggingface_hub>=0.26.0

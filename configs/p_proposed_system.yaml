@@ -1,0 +1,64 @@
+# Hệ thống Đề xuất (P): Adaptive Multimodal RAG with Visual Query Expansion
+# Kiến trúc 4 pha: Router (ViSoBERT + Laplacian) -> VQE (Qwen2.5-VL-3B JSON) -> Hybrid RAG -> Grounded Gen (Qwen2.5-VL-7B / 7B)
+
+experiment:
+  id: "P_proposed_system"
+  name: "Proposed System (P): Adaptive Multimodal RAG + VQE"
+  description: "Pipeline 4 pha tối ưu hóa 2 pha VQE (3B) + Grounded VLM (7B) + ViSoBERT Router + Hybrid RAG."
+
+pipeline:
+  use_router: true
+  use_vision: true
+  use_vqe: true
+  use_rag: true
+  pass_image_to_generation: true
+  fast_text_model_role: "text_llm"         # Qwen2.5-7B-Instruct cho nhánh TEXT_ONLY
+  vqe_model_role: "vqe_vlm"                # Qwen2.5-VL-3B-Instruct cho Pha 2 VQE (~180ms)
+  grounded_model_role: "grounded_vlm"      # Qwen2.5-VL-7B-Instruct cho Pha 4 Visual-Grounded
+
+router:
+  states: ["TEXT_ONLY", "VISUAL_REQUIRED", "BLURRY_OR_IRRELEVANT"]
+  confidence_threshold: 0.65
+  laplacian_blur_threshold: 80.0
+  clarification_message: "Hình ảnh bạn gửi hơi mờ hoặc chưa rõ tem mã linh kiện. Vui lòng chụp rõ hơn phần nhãn/mã model hoặc nhập tên mã sản phẩm để mình tra cứu chính xác nhé."
+
+vqe:
+  seed: 42
+  temperature: 0.0
+  top_p: 1.0
+  do_sample: false
+  max_new_tokens: 64
+  structured_json: true
+  system_prompt: |
+    Bạn là bộ trích xuất thông tin kỹ thuật phần cứng. Hãy quan sát ảnh và trả về DUY NHẤT một đối tượng JSON gồm các trường: component_type, brand, model_code, connector_or_specs, ocr_text. Nếu không nhìn thấy, ghi null.
+
+retrieval:
+  chunk_size_tokens: 400
+  chunk_max_tokens: 500
+  bm25_top_k: 20
+  dense_top_k: 20
+  rrf_k: 60
+  rrf_weights:
+    bm25: 0.5
+    dense: 0.5
+  rerank_top_n: 4
+
+generation:
+  seed: 42
+  temperature: 0.0
+  top_p: 1.0
+  do_sample: false
+  max_new_tokens: 512
+
+prompts:
+  grounded_system: |
+    Bạn là trợ lý kỹ thuật phần cứng máy tính chính xác tuyệt đối. Hãy trả lời câu hỏi dựa TRÊN HÌNH ẢNH và TÀI LIỆU KỸ THUẬT ĐƯỢC CUNG CẤP dưới đây.
+    QUY TẮC BẮT BUỘC:
+    1. Mọi thông số kỹ thuật (công suất W, kích thước mm, xung nhịp, chuẩn cổng cắm) PHẢI khớp với tài liệu truy xuất và kèm mã trích dẫn [Doc_ID].
+    2. Đối chiếu trực tiếp hình ảnh người dùng gửi với thông số trong tài liệu. Nếu hình ảnh chụp sản phẩm A nhưng câu hỏi nhắc đến thông số của sản phẩm B, hãy chỉ rõ sự mâu thuẫn này.
+    3. Nếu tài liệu cung cấp KHÔNG có thông tin để kết luận, hãy trả lời thẳng thắn: "Hiện tại kho dữ liệu kỹ thuật chưa có thông tin chính xác về thông số này" — TUYỆT ĐỐI KHÔNG tự suy diễn hoặc đoán mò.
+
+evaluation:
+  test_file: "data/test_gold_frozen/test_gold_v1.jsonl"
+  checksum_file: "data/test_gold_frozen/checksums.sha256"
+  output_dir: "experiments/P_proposed_system"

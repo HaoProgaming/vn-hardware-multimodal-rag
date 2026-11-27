@@ -1,0 +1,48 @@
+# 4 Kịch bản Thực nghiệm Cắt bỏ (Ablation Study — Mục 8.3 Đề cương & WP5.3)
+# Kế thừa cấu hình chuẩn từ configs/p_proposed_system.yaml và tắt từng thành phần độc lập
+
+base_config: "configs/p_proposed_system.yaml"
+
+ablations:
+  p_no_vqe:
+    id: "A1_P_minus_VQE"
+    name: "P \\ Visual Query Expansion"
+    description: "Có ảnh nhưng chỉ dùng câu hỏi văn bản gốc để truy xuất RAG (đánh giá mức sụt giảm Recall@k ở nhóm T2)."
+    overrides:
+      pipeline:
+        use_vqe: false
+      evaluation:
+        output_dir: "experiments/A1_P_minus_VQE"
+
+  p_no_bm25:
+    id: "A2_P_minus_BM25"
+    name: "P \\ Hybrid BM25"
+    description: "Bỏ tìm kiếm từ khóa BM25, chỉ dùng Dense Vector Retrieval (BGE-M3) để đánh giá sai số mã SKU."
+    overrides:
+      retrieval:
+        bm25_top_k: 0
+        rrf_weights:
+          bm25: 0.0
+          dense: 1.0
+      evaluation:
+        output_dir: "experiments/A2_P_minus_BM25"
+
+  p_no_router:
+    id: "A3_P_minus_Router"
+    name: "P \\ Multimodal Router"
+    description: "Tắt Router: luôn chạy luồng Grounded VLM (Qwen2.5-VL-7B) cho mọi truy vấn kể cả văn bản thuần T1 (RQ3)."
+    overrides:
+      pipeline:
+        use_router: false
+      evaluation:
+        output_dir: "experiments/A3_P_minus_Router"
+
+  p_no_image_at_gen:
+    id: "A4_P_minus_ImageAtGen"
+    name: "P \\ Image Context at Generation"
+    description: "Chỉ dùng ảnh ở Pha 2 (VQE) để mở rộng truy vấn, KHÔNG truyền ảnh vào Pha 4 sinh câu trả lời."
+    overrides:
+      pipeline:
+        pass_image_to_generation: false
+      evaluation:
+        output_dir: "experiments/A4_P_minus_ImageAtGen"

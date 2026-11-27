@@ -1,0 +1,32 @@
+# Baseline B2: Standalone VLM (Hình ảnh + Văn bản, không RAG)
+# Mục tiêu: Chứng minh VLM có thể nhận diện ảnh nhưng suy diễn sai thông số chi tiết khi thiếu RAG (RQ2)
+
+experiment:
+  id: "B2_standalone_vlm"
+  name: "Baseline B2: Standalone VLM"
+  description: "Qwen2.5-VL-7B-Instruct nhận trực tiếp ảnh gốc + văn bản, không kết nối cơ sở dữ liệu RAG."
+
+pipeline:
+  use_router: false
+  use_vision: true
+  use_vqe: false
+  use_rag: false
+  model_role: "grounded_vlm"  # Qwen/Qwen2.5-VL-7B-Instruct (3090) hoặc 3B-AWQ (3050 Edge)
+
+generation:
+  seed: 42
+  temperature: 0.0
+  top_p: 1.0
+  do_sample: false
+  max_new_tokens: 512
+
+prompts:
+  system: |
+    Bạn là trợ lý kỹ thuật phần cứng máy tính đa phương thức tiếng Việt.
+    Hãy quan sát hình ảnh linh kiện (nếu có) kết hợp với câu hỏi của người dùng để trả lời.
+    Nếu không nhìn rõ mã sản phẩm hoặc không chắc chắn về thông số kỹ thuật chi tiết, hãy nêu rõ.
+
+evaluation:
+  test_file: "data/test_gold_frozen/test_gold_v1.jsonl"
+  checksum_file: "data/test_gold_frozen/checksums.sha256"
+  output_dir: "experiments/B2_standalone_vlm"

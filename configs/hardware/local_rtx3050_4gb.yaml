@@ -1,0 +1,61 @@
+# Hardware Profile: Laptop Cá nhân — NVIDIA GeForce RTX 3050 Laptop GPU (4GB VRAM)
+# Mục đích: Phát triển mã nguồn, Sanity Check (<=20 mẫu), và Edge Stress-Test (WP5.3)
+
+profile_name: "local_rtx3050_4gb"
+environment: "local_edge"
+os: "windows"
+
+gpu:
+  name: "NVIDIA GeForce RTX 3050 Laptop GPU"
+  vram_gb: 4.0
+  min_vram_gb: 3.5
+  max_vram_gb: 8.0
+  cuda_version: "12.7"
+
+inference:
+  backend: "transformers_4bit"
+  quantization: "awq_4bit"          # Ưu tiên AWQ 4-bit; tự động fallback sang bitsandbytes NF4 nếu cần
+  fallback_quantization: "nf4_4bit"
+  dtype: "float16"
+  device_map: "auto"
+  max_memory:
+    0: "3300MiB"
+    cpu: "12GiB"
+  sequential_offload: true          # Giải phóng VRAM giữa Pha 1/2/3/4 để không bị OOM trên 4GB VRAM
+  max_model_len: 2048               # Ngưỡng ngữ cảnh an toàn cho Edge Stress-Test
+  stress_test_context_lengths: [1024, 2048, 3072, 4096]
+  models:
+    text_llm: "Qwen/Qwen2.5-1.5B-Instruct-AWQ"       # Nhẹ cho test local; hoặc Qwen2.5-3B-Instruct-AWQ
+    vqe_vlm: "Qwen/Qwen2.5-VL-3B-Instruct-AWQ"       # Pha 2 VQE (Edge Stress-Test)
+    grounded_vlm: "Qwen/Qwen2.5-VL-3B-Instruct-AWQ"  # Pha 4 trên 4GB VRAM (ghi rõ khi báo cáo Edge Study)
+    vlm_vision_max_pixels: 401408                    # ~512*28*28 để giữ peak VRAM dưới 4GB
+
+router:
+  model_name: "uitnlp/visobert"
+  device: "cpu"                     # Giữ Router trên CPU khi chạy local để nhường toàn bộ 4GB VRAM cho VLM
+  laplacian_blur_threshold: 80.0
+
+retrieval:
+  embedding_model: "BAAI/bge-m3"
+  embedding_device: "cpu"           # Giữ trên CPU để tránh OOM khi đồng thời chạy VLM
+  reranker_model: "AITeamVN/Vietnamese_Reranker"
+  reranker_device: "cpu"
+  qdrant:
+    mode: "local_disk"
+    path: "data/qdrant_local"
+    collection_name: "hardware_specs_v1"
+  vncorenlp:
+    preferred_dirs:
+      - "D:/NLP/vncorenlp_model"
+      - "./models/vncorenlp"
+    fallback_to_regex: true
+
+stt:
+  model_name: "vinai/PhoWhisper-small"  # Bản small cho test local nhẹ; bản medium dùng trên 3090
+  device: "cpu"
+
+reproducibility:
+  seed: 42
+  temperature: 0.0
+  top_p: 1.0
+  do_sample: false

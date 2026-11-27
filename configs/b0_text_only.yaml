@@ -1,0 +1,32 @@
+# Baseline B0: Text-only LLM (không RAG, không Vision)
+# Mục tiêu: Đo năng lực tri thức nội tại và tỷ lệ ảo giác cơ sở (RQ1)
+
+experiment:
+  id: "B0_text_only"
+  name: "Baseline B0: Text-only LLM"
+  description: "Pretrained Generative LLM chỉ nhận User_Query_Text, không dùng hình ảnh và không truy xuất RAG."
+
+pipeline:
+  use_router: false
+  use_vision: false
+  use_vqe: false
+  use_rag: false
+  model_role: "text_llm"  # Tham chiếu tới Qwen/Qwen2.5-7B-Instruct (3090) hoặc 1.5B/3B-AWQ (3050)
+
+generation:
+  seed: 42
+  temperature: 0.0
+  top_p: 1.0
+  do_sample: false
+  max_new_tokens: 512
+
+prompts:
+  system: |
+    Bạn là trợ lý tư vấn kỹ thuật phần cứng máy tính tiếng Việt.
+    Hãy trả lời chính xác câu hỏi của người dùng dựa trên kiến thức của bạn.
+    Nếu không chắc chắn về thông số kỹ thuật cụ thể, hãy nêu rõ sự không chắc chắn.
+
+evaluation:
+  test_file: "data/test_gold_frozen/test_gold_v1.jsonl"
+  checksum_file: "data/test_gold_frozen/checksums.sha256"
+  output_dir: "experiments/B0_text_only"

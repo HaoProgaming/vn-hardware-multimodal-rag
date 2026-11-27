@@ -1,0 +1,19 @@
+# Môi trường Server Thuê Ubuntu Linux — NVIDIA RTX 3090 / RTX 4090 / L4 (24GB VRAM, CUDA 12.1+)
+# Lưu ý: Cài PyTorch CUDA 12.1 trước hoặc để vLLM tự kéo torch>=2.4.0+cu121
+-r requirements-common.txt
+
+# Inference engine hiệu năng cao cho Main Benchmark (B0, B1, B2, P & 4 Ablations)
+vllm>=0.6.3
+flashinfer-python; platform_system == "Linux" and platform_machine == "x86_64"
+
+# Huấn luyện Router (ViSoBERT) & QLoRA có điều kiện (Tuần 7-9)
+datasets>=3.0.0
+peft>=0.13.0
+trl>=0.11.4
+bitsandbytes>=0.44.1
+
+# Đánh giá & Kênh giọng nói tùy chọn (WP5.4, WP6.1)
+jiwer>=3.0.5
+rouge-score>=0.1.2
+bert-score>=0.3.13
+openai>=1.54.0

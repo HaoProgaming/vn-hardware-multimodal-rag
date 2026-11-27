@@ -1,0 +1,45 @@
+# Baseline B1: Text-only LLM + Hybrid RAG
+# Mục tiêu: Cô lập và định lượng giá trị của kiến trúc Hybrid RAG trên văn bản (RQ1)
+
+experiment:
+  id: "B1_text_rag"
+  name: "Baseline B1: Text-only + Hybrid RAG"
+  description: "Hybrid Retriever (BM25 + BGE-M3 + RRF k=60 + Vietnamese_Reranker Top-4) + Qwen2.5-7B-Instruct."
+
+pipeline:
+  use_router: false
+  use_vision: false
+  use_vqe: false
+  use_rag: true
+  model_role: "text_llm"
+
+retrieval:
+  chunk_size_tokens: 400
+  chunk_max_tokens: 500
+  bm25_top_k: 20
+  dense_top_k: 20
+  rrf_k: 60
+  rrf_weights:
+    bm25: 0.5
+    dense: 0.5
+  rerank_top_n: 4
+
+generation:
+  seed: 42
+  temperature: 0.0
+  top_p: 1.0
+  do_sample: false
+  max_new_tokens: 512
+
+prompts:
+  system: |
+    Bạn là trợ lý kỹ thuật phần cứng máy tính chính xác tuyệt đối.
+    Hãy trả lời câu hỏi CHỈ dựa trên các TÀI LIỆU KỸ THUẬT ĐƯỢC CUNG CẤP dưới đây.
+    QUY TẮC BẮT BUỘC:
+    1. Mọi thông số kỹ thuật (công suất W, kích thước mm, xung nhịp, chuẩn cổng cắm) PHẢI khớp với tài liệu truy xuất và kèm mã trích dẫn [Doc_ID].
+    2. Nếu tài liệu cung cấp KHÔNG có thông tin để kết luận, hãy trả lời thẳng thắn: "Hiện tại kho dữ liệu kỹ thuật chưa có thông tin chính xác về thông số này" — TUYỆT ĐỐI KHÔNG tự suy diễn hoặc đoán mò.
+
+evaluation:
+  test_file: "data/test_gold_frozen/test_gold_v1.jsonl"
+  checksum_file: "data/test_gold_frozen/checksums.sha256"
+  output_dir: "experiments/B1_text_rag"

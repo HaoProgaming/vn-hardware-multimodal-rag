@@ -1,0 +1,62 @@
+# Hardware Profile: Máy chủ thuê GPU 24GB — RTX 3090 / RTX 4090 / NVIDIA L4
+# Mục đích: Toàn bộ Thực nghiệm Đối sánh Chính (B0, B1, B2, P) & 4 Ablation Study (WP3–WP6)
+
+profile_name: "remote_rtx3090_24gb"
+environment: "cloud_benchmark"
+os: "linux"
+
+gpu:
+  name: "NVIDIA GeForce RTX 3090 / RTX 4090 / L4"
+  vram_gb: 24.0
+  min_vram_gb: 16.0
+  max_vram_gb: 48.0
+  cuda_version: "12.1+"
+
+inference:
+  backend: "vllm"
+  vllm_min_version: "0.6.3"
+  quantization: null                # Chạy nguyên bản bfloat16 trên GPU 24GB theo đúng Backbone Alignment
+  dtype: "bfloat16"
+  gpu_memory_utilization: 0.85
+  max_model_len: 4096
+  sequential_offload: false         # Đủ VRAM cho vLLM server + Encoder/Reranker
+  vllm_endpoints:
+    text_llm_url: "http://localhost:8001/v1"
+    vqe_vlm_url: "http://localhost:8002/v1"
+    grounded_vlm_url: "http://localhost:8003/v1"
+  models:
+    text_llm: "Qwen/Qwen2.5-7B-Instruct"         # B0, B1, và Fast Text Path của P
+    vqe_vlm: "Qwen/Qwen2.5-VL-3B-Instruct"       # Pha 2: Two-Pass Optimization (~180ms, max_new_tokens=64)
+    grounded_vlm: "Qwen/Qwen2.5-VL-7B-Instruct"  # B2 và Pha 4: Grounded Multimodal Generation
+    vlm_vision_max_pixels: 1003520               # ~1280*28*28 cho ảnh tem linh kiện sắc nét
+
+router:
+  model_name: "uitnlp/visobert"
+  device: "cuda"
+  target_latency_ms: 15.0
+  laplacian_blur_threshold: 80.0
+
+retrieval:
+  embedding_model: "BAAI/bge-m3"
+  embedding_device: "cuda"
+  reranker_model: "AITeamVN/Vietnamese_Reranker"
+  reranker_device: "cuda"
+  qdrant:
+    mode: "server"
+    url: "http://localhost:6333"
+    collection_name: "hardware_specs_v1"
+  vncorenlp:
+    preferred_dirs:
+      - "./models/vncorenlp"
+      - "/opt/models/vncorenlp"
+    fallback_to_regex: false
+
+stt:
+  model_name: "vinai/PhoWhisper-medium"
+  device: "cuda"
+
+reproducibility:
+  seed: 42
+  temperature: 0.0
+  top_p: 1.0
+  do_sample: false
