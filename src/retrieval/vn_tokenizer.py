@@ -14,9 +14,10 @@ from typing import Any, Iterable
 HARDWARE_CODE_PATTERN = re.compile(
     r"(?:"
     r"\b[A-Za-z0-9]{1,10}(?:-[A-Za-z0-9.]+){1,6}\b"
-    r"|\b(?:RTX|GTX|RX|ARC|DDR[345]|LGA|AM[45]|PCIe|USB|HDMI|DP|M\.2|NVMe|SATA|ATX)\s*\d+(?:\.\d+)?[A-Za-z0-9]*(?![-\w])"
-    r"|\b\d+(?:\.\d+)?\s*(?:VHPWR|W|MHz|GHz|GB|TB|MB|mm|nm|MT/s)\b"
-    r"|\b(?:12VHPWR|80PLUS|80\+|Wi-Fi\s*6E?|Wi-Fi\s*7|Bluetooth\s*\d\.\d|GDDR6X?|HBM\d*)\b"
+    r"|\bArc\s+[AB]\d{3}[A-Za-z0-9]*(?![-\w])"
+    r"|\b(?:RTX|GTX|RX|DDR[345]|LPDDR\dX?|LGA|AM[45]|PCIe|USB4?|HDMI|DP|M\.2|NVMe|SATA|ATX|SFX)\s*\d+(?:\.\d+)?[A-Za-z0-9]*(?![-\w])"
+    r"|\b(?:CUDIMM|LPCAMM2|sTR5|GDDR[67]X?|12VHPWR|12V-2x6|80PLUS|80\+|HBM\d*|Wi-Fi\s*6E?|Wi-Fi\s*7|Bluetooth\s*\d\.\d)\b"
+    r"|\b\d+(?:\.\d+)?\s*(?:VHPWR|W|MHz|GHz|GB|TB|MB|mm|nm|MT/s|TOPS|Gbps)\b"
     r")",
     flags=re.IGNORECASE,
 )

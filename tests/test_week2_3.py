@@ -26,12 +26,16 @@ class TestWeek2And3Pipeline(unittest.TestCase):
         tok = HardwareVietnameseTokenizer(use_vncorenlp=True)
         self.assertEqual(tok.backend, "py_vncorenlp")
         tokens = tok.tokenize(
-            "Card đồ họa ASUS ROG STRIX RTX 4090 có Bus 384-bit và đầu nguồn 12VHPWR."
+            "Card đồ họa ASUS ROG RTX 5090 dùng 32GB GDDR7, Bus 512-bit, cáp 12V-2x6, RAM CUDIMM trên socket sTR5 và Jetson 67 TOPS."
         )
         # VnCoreNLP tách từ ghép tiếng Việt bằng '_' nhưng phải giữ nguyên mã kỹ thuật
         self.assertIn("đồ_hoạ", tokens)
-        self.assertIn("384-bit", tokens)
-        self.assertIn("12vhpwr", tokens)
+        self.assertIn("gddr7", tokens)
+        self.assertIn("512-bit", tokens)
+        self.assertIn("12v-2x6", tokens)
+        self.assertIn("cudimm", tokens)
+        self.assertIn("str5", tokens)
+        self.assertIn("67_tops", tokens)
         self.assertTrue(all("xhw" not in t for t in tokens))
 
     def test_html_spec_parser_with_beautifulsoup_and_pandas(self) -> None:
@@ -106,7 +110,7 @@ class TestWeek2And3Pipeline(unittest.TestCase):
                 self.assertEqual(clean_loaded.mode, "RGB")
                 self.assertEqual(len(clean_loaded.getexif()), 0)
 
-    def test_official_corpus_850_documents_and_chunks_integrity(self) -> None:
+    def test_official_corpus_1650_documents_and_2025_2026_coverage(self) -> None:
         corpus_path = PROJECT_ROOT / "data" / "raw_specs" / "hardware_specs_corpus.jsonl"
         chunks_path = PROJECT_ROOT / "data" / "processed_chunks" / "hardware_chunks_v1.jsonl"
         stats_path = PROJECT_ROOT / "data" / "processed_chunks" / "chunking_stats.json"
@@ -116,18 +120,38 @@ class TestWeek2And3Pipeline(unittest.TestCase):
         self.assertTrue(stats_path.is_file())
 
         corpus_lines = [ln for ln in corpus_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        self.assertEqual(len(corpus_lines), 850)
+        self.assertEqual(len(corpus_lines), 1650)
 
         docs = [json.loads(ln) for ln in corpus_lines]
-        self.assertEqual(len({d["doc_id"] for d in docs}), 850)
-        self.assertEqual(len({d["sku"] for d in docs}), 850)
+        self.assertEqual(len({d["doc_id"] for d in docs}), 1650)
+        self.assertEqual(len({d["sku"] for d in docs}), 1650)
         self.assertEqual(
             set(d["category"] for d in docs),
             {"GPU", "CPU", "Mainboard", "RAM", "PSU", "Cooling", "Case", "Storage", "IoT"},
         )
 
+        # Kiểm chứng sự hiện diện của các thế hệ phần cứng mới nhất 2025-2026
+        all_names = " | ".join(d["product_name"] for d in docs)
+        for latest_kw in (
+            "RTX 5090",
+            "RTX 5070 Ti",
+            "Radeon RX 9070 XT",
+            "Arc B580",
+            "Ryzen 9 9950X3D",
+            "Core Ultra 9 285K",
+            "Z890",
+            "X870E",
+            "CUDIMM",
+            "Samsung 9100 PRO",
+            "WD_BLACK SN8100",
+            "Jetson Orin Nano Super",
+            "ESP32-C5",
+            "Raspberry Pi 5 (16GB RAM)",
+        ):
+            self.assertIn(latest_kw, all_names, f"Thiếu linh kiện mới nhất: {latest_kw}")
+
         chunk_lines = [ln for ln in chunks_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        self.assertGreaterEqual(len(chunk_lines), 850)
+        self.assertGreaterEqual(len(chunk_lines), 1650)
         for ln in chunk_lines:
             ch = json.loads(ln)
             self.assertTrue(ch["text"].startswith("[SẢN PHẨM: "))
@@ -137,6 +161,7 @@ class TestWeek2And3Pipeline(unittest.TestCase):
             self.assertFalse(any("xhw" in t for t in ch["bm25_tokens"]))
 
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
+        self.assertEqual(stats["total_docs"], 1650)
         self.assertEqual(stats["tokenizer_backend"], "py_vncorenlp")
         self.assertEqual(stats["header_compliance_rate"], 1.0)
 
