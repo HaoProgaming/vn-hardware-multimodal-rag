@@ -126,7 +126,10 @@ def create_standalone_server(
                 self._send_json({"error": "Not found"}, code=404)
                 return False
             if not auth.is_authenticated(self.headers.get("Cookie")):
-                self._send_json({"error": "Unauthorized"}, code=401)
+                self._send_json(
+                    {"error": "Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập.", "code": "UNAUTHORIZED"},
+                    code=401,
+                )
                 return False
             return True
 
@@ -219,8 +222,9 @@ def create_standalone_server(
                     return
                 uname = str(data.get("username", ""))
                 pw = str(data.get("password", ""))
-                if not auth.verify_credentials(uname, pw):
-                    self._send_json({"error": "Sai tài khoản hoặc mật khẩu"}, code=401)
+                ok, err_code, err_msg = auth.authenticate_detailed(uname, pw)
+                if not ok:
+                    self._send_json({"error": err_msg, "code": err_code}, code=401)
                     return
                 token = auth.create_session_token(auth.username)
                 self._send_json(

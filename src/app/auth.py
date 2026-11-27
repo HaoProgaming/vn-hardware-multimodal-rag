@@ -45,12 +45,25 @@ class AdminAuthManager:
     def _hash_password(password: str, salt: bytes) -> bytes:
         return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
 
+    def authenticate_detailed(self, username: str, password: str) -> tuple[bool, str | None, str | None]:
+        """Verifies credentials and returns `(ok, error_code, vietnamese_message)`."""
+        clean_user = (username or "").strip()
+        raw_pw = password or ""
+        if not clean_user:
+            return False, "EMPTY_USERNAME", "Vui lòng nhập tên tài khoản."
+        if not raw_pw:
+            return False, "EMPTY_PASSWORD", "Vui lòng nhập mật khẩu."
+        if not hmac.compare_digest(clean_user, self.username):
+            return False, "USER_NOT_FOUND", "Tài khoản không tồn tại trong hệ thống quản trị."
+        cand_hash = self._hash_password(raw_pw, self._salt)
+        if not hmac.compare_digest(cand_hash, self._pw_hash):
+            return False, "INVALID_PASSWORD", "Mật khẩu không chính xác. Vui lòng kiểm tra và thử lại."
+        return True, None, None
+
     def verify_credentials(self, username: str, password: str) -> bool:
         """Checks submitted username/password using constant-time comparison."""
-        user_ok = hmac.compare_digest(username.strip(), self.username)
-        cand_hash = self._hash_password(password, self._salt)
-        pw_ok = hmac.compare_digest(cand_hash, self._pw_hash)
-        return user_ok and pw_ok
+        ok, _, _ = self.authenticate_detailed(username, password)
+        return ok
 
     def _sign(self, payload: str) -> str:
         return hmac.new(self._secret, payload.encode("utf-8"), hashlib.sha256).hexdigest()

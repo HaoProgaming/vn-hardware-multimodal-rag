@@ -45,6 +45,16 @@ class TestAdminAuthManager(unittest.TestCase):
         self.assertFalse(auth.verify_credentials("admin", "wrong"))
         self.assertFalse(auth.verify_credentials("other", "Secret@123"))
 
+        ok, code, msg = auth.authenticate_detailed("wronguser", "Secret@123")
+        self.assertFalse(ok)
+        self.assertEqual(code, "USER_NOT_FOUND")
+        self.assertIn("Tài khoản không tồn tại", msg or "")
+
+        ok, code, msg = auth.authenticate_detailed("admin", "badpass")
+        self.assertFalse(ok)
+        self.assertEqual(code, "INVALID_PASSWORD")
+        self.assertIn("Mật khẩu không chính xác", msg or "")
+
         tok = auth.create_session_token("admin")
         cookie_hdr = f"vnhw_admin_session={tok}"
         self.assertTrue(auth.is_authenticated(cookie_hdr))
@@ -176,13 +186,26 @@ class TestDualWebHttpSmoke(unittest.TestCase):
             )
             self.assertEqual(st, 401)
 
-            # 4. Login gate rejects bad credentials and issues cookie on valid credentials
-            st, _, _ = _http_call(
+            # 4. Login gate rejects bad credentials with explicit errors & issues cookie on valid credentials
+            st, body, _ = _http_call(
                 f"{base}/api/v1/admin/login",
                 method="POST",
                 json_body={"username": "admin", "password": "wrong-password"},
             )
             self.assertEqual(st, 401)
+            self.assertIn("Mật khẩu không chính xác", json.loads(body.decode("utf-8"))["error"])
+
+            st, body, _ = _http_call(
+                f"{base}/api/v1/admin/login",
+                method="POST",
+                json_body={"username": "unknown", "password": "TestPass@2026"},
+            )
+            self.assertEqual(st, 401)
+            self.assertIn("Tài khoản không tồn tại", json.loads(body.decode("utf-8"))["error"])
+
+            admin_html = (PROJECT_ROOT / "src/app/static/admin.html").read_text(encoding="utf-8")
+            self.assertNotIn(".recall@", admin_html)
+            self.assertNotIn(".mrr@", admin_html)
 
             st, body, hdrs = _http_call(
                 f"{base}/api/v1/admin/login",
@@ -198,7 +221,7 @@ class TestDualWebHttpSmoke(unittest.TestCase):
             # 5. Authenticated requests succeed
             st, body, _ = _http_call(f"{base}/admin")
             self.assertEqual(st, 200)
-            self.assertIn("Telemetry &amp; Data Visualization", body.decode("utf-8"))
+            self.assertIn("Telemetry &amp; Analytics v2", body.decode("utf-8"))
 
             st, body, _ = _http_call(f"{base}/api/v1/admin/overview", cookie=session_cookie)
             self.assertEqual(st, 200)

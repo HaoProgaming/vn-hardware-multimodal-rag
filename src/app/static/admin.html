@@ -7,17 +7,19 @@
   <style>
     :root {
       --bg: #f1f5f9;
-      --nav: #0f172a;
+      --sidebar: #0f172a;
+      --sidebar-hover: #1e293b;
       --surface: #ffffff;
       --border: #e2e8f0;
       --text: #0f172a;
       --muted: #64748b;
       --primary: #2563eb;
+      --primary-hover: #1d4ed8;
       --green: #16a34a;
       --amber: #d97706;
       --red: #dc2626;
       --purple: #7c3aed;
-      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+      --shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -26,161 +28,217 @@
       color: var(--text);
       min-height: 100vh;
     }
-    /* Login Screen */
+    code {
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-family: "Consolas", monospace;
+      font-size: 0.85em;
+    }
+
+    /* LOGIN PORTAL */
     .login-wrap {
       min-height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 20px;
-      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      background: radial-gradient(circle at top right, #1e3a8a 0%, #0f172a 55%, #020617 100%);
     }
     .login-card {
       width: 100%;
-      max-width: 420px;
+      max-width: 430px;
       background: #ffffff;
-      border-radius: 16px;
-      padding: 32px 28px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      border-radius: 18px;
+      padding: 34px 30px 28px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.12);
     }
-    .login-card h1 { font-size: 1.25rem; font-weight: 700; margin-bottom: 6px; }
-    .login-card p.sub { font-size: 0.86rem; color: var(--muted); margin-bottom: 22px; line-height: 1.45; }
+    .login-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .login-emblem {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 1.2rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .login-card h1 { font-size: 1.2rem; font-weight: 700; color: var(--text); }
+    .login-card p.sub { font-size: 0.84rem; color: var(--muted); margin-bottom: 20px; line-height: 1.5; }
     .fld { margin-bottom: 15px; }
     .fld label { display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 6px; color: #334155; }
-    .fld-box { position: relative; display: flex; }
+    .fld-box { position: relative; display: flex; align-items: center; }
     .fld input {
       width: 100%;
-      padding: 10px 12px;
+      padding: 10px 13px;
       border: 1px solid #cbd5e1;
-      border-radius: 9px;
+      border-radius: 10px;
       font-size: 0.92rem;
       outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    .fld input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+    .fld input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15); }
     .pw-toggle {
       position: absolute;
       right: 10px;
-      top: 50%;
-      transform: translateY(-50%);
-      background: none;
-      border: none;
-      color: var(--muted);
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      color: #475569;
       cursor: pointer;
-      font-size: 0.8rem;
+      font-size: 0.76rem;
+      padding: 3px 8px;
+      font-weight: 600;
     }
+    .pw-toggle:hover { background: #e2e8f0; }
     .login-err {
       display: none;
+      align-items: flex-start;
+      gap: 8px;
       background: #fef2f2;
       color: #b91c1c;
       border: 1px solid #fecaca;
-      border-radius: 8px;
-      padding: 9px 12px;
+      border-radius: 10px;
+      padding: 10px 12px;
       font-size: 0.84rem;
-      margin-bottom: 14px;
+      margin-bottom: 15px;
+      line-height: 1.45;
     }
-    .login-err.show { display: block; }
+    .login-err.show { display: flex; animation: shake 0.28s ease; }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      75% { transform: translateX(5px); }
+    }
     .btn-primary {
       width: 100%;
       background: var(--primary);
       color: #fff;
       border: none;
-      border-radius: 9px;
-      padding: 11px;
+      border-radius: 10px;
+      padding: 11px 16px;
       font-size: 0.92rem;
       font-weight: 600;
       cursor: pointer;
+      transition: background 0.15s ease;
     }
-    .btn-primary:hover { background: #1d4ed8; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
     .back-link {
       display: block;
       text-align: center;
       margin-top: 16px;
-      font-size: 0.84rem;
+      font-size: 0.83rem;
       color: var(--muted);
       text-decoration: none;
     }
     .back-link:hover { color: var(--primary); }
 
-    /* Admin App Shell */
-    .app-shell { display: none; flex-direction: column; min-height: 100vh; }
-    .app-shell.active { display: flex; }
+    /* EXECUTIVE SHELL */
+    .app-shell { display: none; min-height: 100vh; }
+    .app-shell.active { display: grid; grid-template-columns: 250px minmax(0, 1fr); }
+    @media (max-width: 960px) { .app-shell.active { grid-template-columns: 1fr; } }
+
+    .sidebar {
+      background: var(--sidebar);
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      padding: 18px 14px;
+      gap: 18px;
+      border-right: 1px solid #1e293b;
+    }
+    .sb-brand { padding: 4px 8px 12px; border-bottom: 1px solid #1e293b; }
+    .sb-brand h2 { font-size: 0.98rem; font-weight: 700; color: #fff; }
+    .sb-brand span { font-size: 0.74rem; color: #94a3b8; }
+    .sb-nav { display: flex; flex-direction: column; gap: 5px; flex: 1; }
+    .nav-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-radius: 9px;
+      color: #cbd5e1;
+      padding: 10px 12px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .nav-btn:hover { background: var(--sidebar-hover); color: #fff; }
+    .nav-btn.active { background: var(--primary); color: #fff; font-weight: 600; }
+    .sb-foot {
+      border-top: 1px solid #1e293b;
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sb-link {
+      color: #cbd5e1;
+      text-decoration: none;
+      font-size: 0.82rem;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: #1e293b;
+      text-align: center;
+    }
+    .sb-link:hover { background: #334155; color: #fff; }
+
+    .main-area { display: flex; flex-direction: column; min-width: 0; }
     .topbar {
-      background: var(--nav);
-      color: #f8fafc;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
       padding: 12px 24px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
     }
-    .topbar h1 { font-size: 1.02rem; font-weight: 700; }
-    .topbar .meta { font-size: 0.78rem; color: #94a3b8; }
+    .topbar h1 { font-size: 1rem; font-weight: 700; }
+    .topbar .meta { font-size: 0.77rem; color: var(--muted); margin-top: 2px; }
     .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .btn-nav {
-      background: #1e293b;
-      color: #e2e8f0;
-      border: 1px solid #334155;
+    .btn-top {
+      background: #f8fafc;
+      color: var(--text);
+      border: 1px solid var(--border);
       border-radius: 8px;
       padding: 6px 12px;
       font-size: 0.8rem;
+      font-weight: 500;
       cursor: pointer;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
     }
-    .btn-nav:hover { background: #334155; }
-    .btn-nav.on { background: #14532d; border-color: #22c55e; color: #bbf7d0; }
-    .tabs {
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      padding: 0 24px;
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-    }
-    .tab-btn {
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      padding: 12px 14px;
-      font-size: 0.87rem;
-      font-weight: 600;
-      color: var(--muted);
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
-    .content {
-      max-width: 1460px;
-      width: 100%;
-      margin: 0 auto;
-      padding: 20px 24px 36px;
-      flex: 1;
-    }
+    .btn-top:hover { background: #e2e8f0; }
+    .btn-top.on { background: #dcfce7; border-color: #16a34a; color: #15803d; font-weight: 600; }
+
+    .content { padding: 20px 24px 36px; display: flex; flex-direction: column; gap: 18px; }
     .tab-panel { display: none; flex-direction: column; gap: 18px; }
     .tab-panel.active { display: flex; }
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 14px;
-    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
     .kpi {
       background: var(--surface);
       border: 1px solid var(--border);
+      border-top: 3px solid var(--primary);
       border-radius: 12px;
-      padding: 16px;
+      padding: 15px 16px;
       box-shadow: var(--shadow);
     }
-    .kpi .lbl { font-size: 0.77rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
-    .kpi .val { font-size: 1.45rem; font-weight: 700; margin-top: 6px; color: var(--text); }
-    .kpi .sub { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
-      gap: 18px;
-    }
+    .kpi.green { border-top-color: var(--green); }
+    .kpi.amber { border-top-color: var(--amber); }
+    .kpi.purple { border-top-color: var(--purple); }
+    .kpi .lbl { font-size: 0.74rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi .val { font-size: 1.48rem; font-weight: 800; margin-top: 6px; color: var(--text); }
+    .kpi .sub { font-size: 0.77rem; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 18px; }
     @media (max-width: 560px) { .grid-2 { grid-template-columns: 1fr; } }
     .panel {
       background: var(--surface);
@@ -190,15 +248,16 @@
       box-shadow: var(--shadow);
     }
     .panel h3 { font-size: 0.96rem; font-weight: 700; margin-bottom: 4px; }
-    .panel p.desc { font-size: 0.8rem; color: var(--muted); margin-bottom: 14px; }
+    .panel p.desc { font-size: 0.8rem; color: var(--muted); margin-bottom: 14px; line-height: 1.45; }
     .svg-box { width: 100%; overflow-x: auto; }
     .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 0.78rem; color: #334155; }
-    .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+    .leg-item { display: inline-flex; align-items: center; gap: 6px; }
     .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.81rem; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
     th { background: #f8fafc; font-weight: 600; color: #334155; position: sticky; top: 0; }
-    .tbl-scroll { max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .tbl-scroll { max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 9px; }
     .badge {
       display: inline-block;
       padding: 2px 8px;
@@ -210,35 +269,30 @@
     }
     .badge.ok { background: #dcfce7; color: #15803d; }
     .badge.warn { background: #fef3c7; color: #b45309; }
-    .fig-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-      gap: 16px;
-    }
-    .fig-card {
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      background: #fff;
-      cursor: zoom-in;
-    }
+    .badge.bad { background: #fee2e2; color: #b91c1c; }
+
+    .fig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+    .fig-card { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fff; cursor: zoom-in; transition: transform 0.14s ease; }
+    .fig-card:hover { transform: translateY(-2px); }
     .fig-card img { width: 100%; display: block; }
     .fig-card .cap { padding: 8px 12px; font-size: 0.8rem; font-weight: 600; border-top: 1px solid var(--border); background: #f8fafc; }
+
     .pg-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
     .pg-form input[type="text"], .pg-form select {
       padding: 8px 11px;
       border: 1px solid #cbd5e1;
       border-radius: 8px;
-      font-size: 0.88rem;
+      font-size: 0.87rem;
     }
     .pg-form input[type="text"] { flex: 1; min-width: 240px; }
+    .pg-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
     .pg-out {
       background: #0f172a;
       color: #e2e8f0;
       border-radius: 10px;
       padding: 14px;
       font-family: "Consolas", monospace;
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       white-space: pre-wrap;
       max-height: 320px;
       overflow-y: auto;
@@ -246,20 +300,20 @@
     #tooltip {
       position: fixed;
       pointer-events: none;
-      background: rgba(15, 23, 42, 0.94);
+      background: rgba(15, 23, 42, 0.95);
       color: #fff;
       padding: 6px 10px;
-      border-radius: 6px;
+      border-radius: 7px;
       font-size: 0.77rem;
       display: none;
       z-index: 9999;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
     }
     .modal {
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.85);
+      background: rgba(15, 23, 42, 0.86);
       z-index: 1000;
       place-items: center;
       padding: 20px;
@@ -275,179 +329,236 @@
   <!-- LOGIN GATE -->
   <section class="login-wrap" id="loginView">
     <div class="login-card">
-      <h1>Cổng Quản trị Kỹ thuật &amp; Dữ liệu</h1>
-      <p class="sub">Đăng nhập để xem thông số vận hành Botchat (Telemetry), kiểm định SHA-256 và biểu đồ trực quan hóa dữ liệu khóa luận.</p>
-      <div class="login-err" id="loginErr"></div>
-      <form id="loginForm" onsubmit="return doLogin(event)">
+      <div class="login-head">
+        <div class="login-emblem">&#128274;</div>
+        <div>
+          <h1>Cổng Quản trị Kỹ thuật</h1>
+          <div style="font-size:0.78rem;color:var(--muted);">VN Hardware Multimodal RAG</div>
+        </div>
+      </div>
+      <p class="sub">Đăng nhập bằng tài khoản quản trị để truy cập Telemetry botchat, biểu đồ trực quan hóa dữ liệu và Lab kiểm thử đa mô hình.</p>
+      <div class="login-err" id="loginErr"><span>&#9888;</span><span id="loginErrText"></span></div>
+      <form id="loginForm" novalidate onsubmit="return doLogin(event)">
         <div class="fld">
           <label for="username">Tài khoản</label>
-          <input id="username" type="text" autocomplete="username" placeholder="admin" required />
+          <input id="username" type="text" autocomplete="username" placeholder="Nhập tài khoản (vd: admin)" />
         </div>
         <div class="fld">
           <label for="password">Mật khẩu</label>
           <div class="fld-box">
-            <input id="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu quản trị" required />
-            <button type="button" class="pw-toggle" onclick="togglePw()">Hiện</button>
+            <input id="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu quản trị" />
+            <button type="button" class="pw-toggle" id="pwToggleBtn" onclick="togglePw()">Hiện</button>
           </div>
         </div>
-        <button type="submit" class="btn-primary">Đăng nhập hệ thống</button>
+        <button type="submit" class="btn-primary" id="loginSubmitBtn">Đăng nhập hệ thống</button>
       </form>
       <a class="back-link" href="/">&larr; Quay lại Web Chatbot công khai</a>
     </div>
   </section>
 
-  <!-- AUTHENTICATED PORTAL -->
+  <!-- EXECUTIVE PORTAL -->
   <div class="app-shell" id="adminView">
-    <header class="topbar">
-      <div>
-        <h1>VN Hardware Multimodal RAG — Telemetry &amp; Data Visualization</h1>
-        <div class="meta" id="topMeta">Đang đồng bộ thông số hệ thống...</div>
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <h2>Hardware RAG Admin</h2>
+        <span>Telemetry &amp; Analytics v2</span>
       </div>
-      <div class="topbar-right">
-        <span class="badge ok" id="userBadge">admin</span>
-        <button type="button" class="btn-nav" id="autoBtn" onclick="toggleAuto()">Tự động 5s: Tắt</button>
-        <button type="button" class="btn-nav" onclick="loadOverview()">Làm mới</button>
-        <a class="btn-nav" href="/">Mở Chatbot công khai</a>
-        <button type="button" class="btn-nav" onclick="doLogout()">Đăng xuất</button>
+      <nav class="sb-nav">
+        <button type="button" class="nav-btn active" onclick="switchTab(0, this)">1. Giám sát Botchat</button>
+        <button type="button" class="nav-btn" onclick="switchTab(1, this)">2. Trực quan hóa Dữ liệu</button>
+        <button type="button" class="nav-btn" onclick="switchTab(2, this)">3. Thực nghiệm &amp; Ablation</button>
+        <button type="button" class="nav-btn" onclick="switchTab(3, this)">4. GPU Biên, STT &amp; Lab</button>
+      </nav>
+      <div class="sb-foot">
+        <a class="sb-link" href="/">Mở Web Chatbot công khai</a>
+        <button type="button" class="nav-btn" style="justify-content:center;background:#7f1d1d;color:#fecaca;" onclick="doLogout()">Đăng xuất</button>
       </div>
-    </header>
+    </aside>
 
-    <nav class="tabs">
-      <button class="tab-btn active" onclick="switchTab(0, this)">1. Giám sát Botchat (Telemetry)</button>
-      <button class="tab-btn" onclick="switchTab(1, this)">2. Trực quan hóa Kho Dữ liệu</button>
-      <button class="tab-btn" onclick="switchTab(2, this)">3. Đối sánh Thực nghiệm &amp; Ablation</button>
-      <button class="tab-btn" onclick="switchTab(3, this)">4. GPU Biên, STT &amp; Lab Kiểm thử</button>
-    </nav>
+    <div class="main-area">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">Giám sát Vận hành Botchat (Telemetry)</h1>
+          <div class="meta" id="topMeta">Đang đồng bộ thông số hệ thống...</div>
+        </div>
+        <div class="topbar-right">
+          <span class="badge ok" id="userBadge">admin</span>
+          <button type="button" class="btn-top" id="autoBtn" onclick="toggleAuto()">Tự động 5s: Tắt</button>
+          <button type="button" class="btn-top" onclick="loadOverview()">Làm mới</button>
+        </div>
+      </header>
 
-    <main class="content">
-      <!-- TAB 1: TELEMETRY -->
-      <section class="tab-panel active" id="tab0">
-        <div class="kpi-grid" id="telKpis"></div>
-        <div class="grid-2">
-          <div class="panel">
-            <h3>Phân rã Độ trễ 4 Pha Trung bình (ms)</h3>
-            <p class="desc">Thời gian thực thi trung bình trên các lượt hội thoại gần nhất: Router &rarr; VQE &rarr; Hybrid RAG &rarr; Generation.</p>
-            <div class="svg-box" id="chartPhaseLatency"></div>
+      <main class="content">
+        <!-- TAB 1: TELEMETRY -->
+        <section class="tab-panel active" id="tab0">
+          <div class="kpi-grid" id="telKpis"></div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Phân rã Độ trễ 4 Pha Trung bình (ms)</h3>
+              <p class="desc">Độ trễ thực tế từng pha trên các lượt hỏi gần nhất: <code>Router &rarr; VQE &rarr; Hybrid RAG &rarr; Generation</code>.</p>
+              <div class="svg-box" id="chartPhaseLatency"></div>
+            </div>
+            <div class="panel">
+              <h3>Phân bố Định tuyến Router (Route States)</h3>
+              <p class="desc">Tỷ lệ điều hướng giữa <code>TEXT_ONLY</code>, <code>VISUAL_REQUIRED</code> và chặn ảnh mờ.</p>
+              <div class="svg-box" id="chartRouteDonut"></div>
+            </div>
           </div>
           <div class="panel">
-            <h3>Phân bố Định tuyến Router (Route States)</h3>
-            <p class="desc">Tỷ lệ phân luồng Fast Text Path (`TEXT_ONLY`) vs Visual-Grounded (`VISUAL_REQUIRED`) vs Chặn ảnh mờ.</p>
-            <div class="svg-box" id="chartRouteDonut"></div>
+            <h3>Nhật ký Vết Thực thi Gần nhất (Live Trace Log)</h3>
+            <p class="desc">Theo dõi mã SKU trích xuất từ ảnh (VQE), danh sách <code>Doc_ID</code> truy xuất và tổng thời gian phản hồi.</p>
+            <div style="margin-bottom:10px;"><input id="traceFilter" type="text" placeholder="Lọc theo câu hỏi, SKU hoặc route state..." style="padding:7px 11px;border:1px solid #cbd5e1;border-radius:8px;width:320px;max-width:100%;" oninput="renderTraceTable()" /></div>
+            <div class="tbl-scroll">
+              <table>
+                <thead><tr><th>Thời gian</th><th>Cấu hình</th><th>Route State</th><th>VQE SKU</th><th>Doc_IDs</th><th>Độ trễ (ms)</th><th>Câu hỏi</th></tr></thead>
+                <tbody id="traceBody"></tbody>
+              </table>
+            </div>
           </div>
-        </div>
-        <div class="panel">
-          <h3>Nhật ký Vết Thực thi Gần nhất (Live Trace Log)</h3>
-          <p class="desc">Hiển thị chi tiết mã SKU nhận diện từ VQE, tài liệu truy xuất và tổng độ trễ từng lượt hỏi.</p>
-          <div style="margin-bottom:10px;"><input id="traceFilter" type="text" placeholder="Lọc theo câu hỏi, SKU hoặc route state..." style="padding:7px 11px;border:1px solid #cbd5e1;border-radius:8px;width:300px;max-width:100%;" oninput="renderTraceTable()" /></div>
-          <div class="tbl-scroll">
-            <table>
-              <thead><tr><th>Thời gian</th><th>Cấu hình</th><th>Route State</th><th>VQE SKU</th><th>Doc_IDs</th><th>Độ trễ (ms)</th><th>Câu hỏi</th></tr></thead>
-              <tbody id="traceBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- TAB 2: CORPUS & DATA VISUALIZATION -->
-      <section class="tab-panel" id="tab1">
-        <div class="kpi-grid" id="dataKpis"></div>
-        <div class="grid-2">
-          <div class="panel">
-            <h3>Phân bố 1.650 Spec Sheets theo 9 Nhóm Linh kiện</h3>
-            <p class="desc">Số lượng tài liệu chuẩn hóa thế hệ 2025–2026 trong kho tri thức `hardware_specs_corpus.jsonl`.</p>
-            <div class="svg-box" id="chartCategories"></div>
+        <!-- TAB 2: CORPUS & DATA VISUALIZATION -->
+        <section class="tab-panel" id="tab1">
+          <div class="kpi-grid" id="dataKpis"></div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Phân bố 1.650 Spec Sheets theo 9 Nhóm Linh kiện</h3>
+              <p class="desc">Dữ liệu Spec Sheet thế hệ 2025–2026 từ <code>hardware_specs_corpus.jsonl</code>.</p>
+              <div class="svg-box" id="chartCategories"></div>
+            </div>
+            <div class="panel">
+              <h3>Top 12 Thương hiệu trong Kho Tri thức</h3>
+              <p class="desc">Thống kê trên tổng số 58 nhà sản xuất phần cứng máy tính &amp; IoT.</p>
+              <div class="svg-box" id="chartBrands"></div>
+            </div>
           </div>
-          <div class="panel">
-            <h3>Top 12 Thương hiệu Phổ biến Nhất trong Kho Tri thức</h3>
-            <p class="desc">Tổng 58 nhà sản xuất GPU, Mainboard, RAM, CPU, PSU, Cooling, Case, Storage và IoT.</p>
-            <div class="svg-box" id="chartBrands"></div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Cơ cấu Tập Kiểm thử Đóng băng Gold Test (<code>n = 400</code>)</h3>
+              <p class="desc">Đóng băng bằng <code>checksums.sha256</code> và cách ly hoàn toàn khỏi tập Train/Val.</p>
+              <div class="svg-box" id="chartGoldSplit"></div>
+            </div>
+            <div class="panel">
+              <h3>Tập Huấn luyện &amp; Validation Bộ định tuyến (Phân vùng B)</h3>
+              <p class="desc">Phân bổ <code>900</code> mẫu Train và <code>225</code> mẫu Validation cân bằng 3 nhãn.</p>
+              <div class="svg-box" id="chartRouterSplit"></div>
+            </div>
           </div>
-        </div>
-        <div class="grid-2">
-          <div class="panel">
-            <h3>Cơ cấu Tập Kiểm thử Đóng băng Gold Test (`n = 400`, SHA-256)</h3>
-            <p class="desc">Tách biệt hoàn toàn (Zero Data Leakage) với Phân vùng B qua mã băm đóng băng Tuần 4.</p>
-            <div class="svg-box" id="chartGoldSplit"></div>
-          </div>
-          <div class="panel">
-            <h3>Tập Huấn luyện &amp; Validation Bộ định tuyến (Phân vùng B)</h3>
-            <p class="desc">Train (`900`) &amp; Validation (`225`) cân bằng đều 3 nhãn + độ chính xác Validation Router.</p>
-            <div class="svg-box" id="chartRouterSplit"></div>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- TAB 3: BENCHMARKS & ABLATION -->
-      <section class="tab-panel" id="tab2">
-        <div class="kpi-grid" id="benchKpis"></div>
-        <div class="grid-2">
-          <div class="panel">
-            <h3>WP3.2 Kiểm thử Độc lập Tầng Truy xuất (`n = 200`, Partition B)</h3>
-            <p class="desc">Đối sánh Recall@1, Recall@4 và MRR@10 giữa BM25, Dense Vector, Hybrid RRF và RRF + Reranker.</p>
-            <div class="svg-box" id="chartRetrievalVal"></div>
+        <!-- TAB 3: BENCHMARKS & ABLATION -->
+        <section class="tab-panel" id="tab2">
+          <div class="kpi-grid" id="benchKpis"></div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>WP3.2 Kiểm thử Độc lập Tầng Truy xuất (<code>n = 200</code>, Phân vùng B)</h3>
+              <p class="desc">Đối sánh <code>Recall@1</code>, <code>Recall@4</code> và <code>MRR@10</code> (%) qua 4 giai đoạn truy xuất.</p>
+              <div class="svg-box" id="chartRetrievalVal"></div>
+            </div>
+            <div class="panel">
+              <h3>Đối sánh Chính: Factual Correctness (0–2) theo Kịch bản</h3>
+              <p class="desc">So sánh tăng tiến <code>B0 &rarr; B1 &rarr; B2 &rarr; P</code> trên 400 mẫu chia theo T1, T2, T3a, T3b.</p>
+              <div class="svg-box" id="chartMainBench"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Nghiên cứu Cắt bỏ (Ablation Study: <code>P</code> vs <code>A1–A4</code>)</h3>
+              <p class="desc">Đo mức suy giảm Factual (0–2) khi tắt từng mô-đun VQE, BM25, Router hoặc Image@Gen.</p>
+              <div class="svg-box" id="chartAblation"></div>
+            </div>
+            <div class="panel">
+              <h3>Bảng Số liệu Tổng hợp 8 Hệ thống (<code>n = 400</code>)</h3>
+              <p class="desc">Đối chiếu trực tiếp Recall@4, MRR@10, Factual (0–2), Điểm 2 (%) và Hallucination (%).</p>
+              <div class="tbl-scroll">
+                <table>
+                  <thead><tr><th>Hệ thống</th><th>R@4</th><th>MRR@10</th><th>Factual (0–2)</th><th>Điểm 2 (%)</th><th>Halluc (%)</th></tr></thead>
+                  <tbody id="masterTableBody"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
           <div class="panel">
-            <h3>Đối sánh Chính: Factual Correctness (0–2) theo Kịch bản (`B0 &rarr; P`)</h3>
-            <p class="desc">Bóc tách rõ T1 (văn bản), T2 (ảnh thiếu SKU), T3a (OOD) và T3b (mâu thuẫn ảnh–chữ).</p>
-            <div class="svg-box" id="chartMainBench"></div>
+            <h3>Thư viện Biểu đồ Báo cáo 300 DPI (<code>experiments/figures/</code>)</h3>
+            <p class="desc">Nhấp vào từng biểu đồ để phóng to xem chi tiết.</p>
+            <div class="fig-grid" id="figGallery"></div>
           </div>
-        </div>
-        <div class="panel">
-          <h3>Nghiên cứu Cắt bỏ (Ablation Study: `P` vs `A1`–`A4`)</h3>
-          <p class="desc">Chứng minh vai trò của VQE (`A1`), BM25 (`A2`), Router (`A3`) và truyền ảnh vào Pha 4 (`A4`).</p>
-          <div class="svg-box" id="chartAblation"></div>
-        </div>
-        <div class="panel">
-          <h3>Thư viện Biểu đồ Báo cáo 300 DPI (`experiments/figures/`)</h3>
-          <p class="desc">Nhấp vào từng ảnh để phóng to kiểm tra số liệu xuất trực tiếp từ Python Matplotlib.</p>
-          <div class="fig-grid" id="figGallery"></div>
-        </div>
-      </section>
+        </section>
 
-      <!-- TAB 4: EDGE VRAM, STT & PLAYGROUND -->
-      <section class="tab-panel" id="tab3">
-        <div class="grid-2">
-          <div class="panel">
-            <h3>WP5.3 Edge Stress-Test: Đường giới hạn VRAM RTX 3050 4GB</h3>
-            <p class="desc">Cấp phát tensor CUDA thực tế từ `1024 → 4096` tokens (`empirical_cuda_memory_envelope_simulation`).</p>
-            <div class="svg-box" id="chartEdgeVram"></div>
+        <!-- TAB 4: EDGE VRAM, STT, ERRORS & LAB -->
+        <section class="tab-panel" id="tab3">
+          <div class="grid-2">
+            <div class="panel">
+              <h3>WP5.3 Edge Stress-Test: Giới hạn VRAM RTX 3050 4GB</h3>
+              <p class="desc">Đo mức chiếm dụng VRAM CUDA thực tế khi tăng context <code>1024 &rarr; 4096</code> tokens.</p>
+              <div class="svg-box" id="chartEdgeVram"></div>
+            </div>
+            <div class="panel">
+              <h3>WP5.4 Giọng nói Code-Switching (<code>PhoWhisper</code>)</h3>
+              <p class="desc">So sánh tỷ lệ lỗi từ (WER) trên 50 câu Việt–Anh trước và sau chuẩn hóa thuật ngữ.</p>
+              <div class="svg-box" id="chartSttWer"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>WP6.2 Phân tích 3 Nhóm Lỗi Gốc rễ của Hệ thống <code>P</code></h3>
+              <p class="desc">Phân bổ 87/400 trường hợp chưa đạt điểm 2 theo phân loại Taxonomy.</p>
+              <div class="svg-box" id="chartErrorTax"></div>
+            </div>
+            <div class="panel">
+              <h3>Mẫu Lỗi Tiêu biểu (Phân tích Chương 5)</h3>
+              <p class="desc">Trích trực tiếp từ <code>experiments/WP6_2_error_analysis/error_analysis_summary.json</code>.</p>
+              <div class="tbl-scroll">
+                <table>
+                  <thead><tr><th>Query_ID</th><th>Nhóm</th><th>Loại lỗi</th><th>Điểm</th><th>Doc_IDs truy xuất</th></tr></thead>
+                  <tbody id="errSamplesBody"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
           <div class="panel">
-            <h3>WP5.4 Giọng nói Code-Switching (`PhoWhisper`) &amp; Phân loại Lỗi `P`</h3>
-            <p class="desc">So sánh WER trước/sau chuẩn hóa thuật ngữ (`50` mẫu) và phân bố 87/400 ca chưa hoàn hảo của `P`.</p>
-            <div class="svg-box" id="chartSttAndErrors"></div>
+            <h3>Lab Kiểm thử Kỹ thuật Admin (Chuyển đổi <code>P / B1 / B2 / B0</code>)</h3>
+            <p class="desc">Chạy thử bất kỳ cấu hình nào để xem đầy đủ Route State, VQE JSON, độ trễ 4 pha và trích dẫn.</p>
+            <div class="pg-form">
+              <select id="pgVariant">
+                <option value="P">P — Proposed 4-Phase</option>
+                <option value="B1">B1 — Text + Hybrid RAG</option>
+                <option value="B2">B2 — Standalone VLM</option>
+                <option value="B0">B0 — Text-only LLM</option>
+              </select>
+              <input type="text" id="pgQuery" placeholder="Nhập câu hỏi kỹ thuật (vd: ROG-OC-RTX5090-32GB công suất bao nhiêu W?)..." />
+              <input type="file" id="pgImage" accept="image/*" />
+              <button type="button" class="btn-primary" style="width:auto;padding:8px 18px;" onclick="runPlayground()">Chạy chẩn đoán</button>
+            </div>
+            <div class="pg-summary" id="pgSummary"></div>
+            <div class="pg-out" id="pgOut">Sẵn sàng chạy chẩn đoán kỹ thuật.</div>
           </div>
-        </div>
-        <div class="panel">
-          <h3>Lab Kiểm thử Kỹ thuật Admin (Chuyển đổi `P / B1 / B2 / B0`)</h3>
-          <p class="desc">Kiểm thử trực tiếp pipeline với đầy đủ vết Router, VQE JSON, Latency từng pha và Top-4 Doc_IDs.</p>
-          <div class="pg-form">
-            <select id="pgVariant">
-              <option value="P">P — Proposed 4-Phase</option>
-              <option value="B1">B1 — Text + Hybrid RAG</option>
-              <option value="B2">B2 — Standalone VLM</option>
-              <option value="B0">B0 — Text-only LLM</option>
-            </select>
-            <input type="text" id="pgQuery" placeholder="Nhập truy vấn test kỹ thuật (vd: ROG-OC-RTX5090-32GB công suất bao nhiêu W?)..." />
-            <input type="file" id="pgImage" accept="image/*" />
-            <button type="button" class="btn-primary" style="width:auto;padding:8px 18px;" onclick="runPlayground()">Chạy chẩn đoán</button>
-          </div>
-          <div class="pg-out" id="pgOut">Sẵn sàng chạy chẩn đoán kỹ thuật.</div>
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </div>
   </div>
 
   <script>
     let overviewData = null;
     let autoTimer = null;
     const tip = document.getElementById("tooltip");
+    const TAB_TITLES = [
+      "Giám sát Vận hành Botchat (Telemetry)",
+      "Trực quan hóa Kho Tri thức & Dữ liệu",
+      "Đối sánh Thực nghiệm & Ablation Study",
+      "GPU Biên RTX 3050, STT, Phân tích Lỗi & Lab Kiểm thử",
+    ];
 
     function showTip(evt, html) {
       tip.innerHTML = html;
       tip.style.display = "block";
-      tip.style.left = (evt.clientX + 12) + "px";
-      tip.style.top = (evt.clientY + 12) + "px";
+      const pad = 12;
+      const w = tip.offsetWidth || 160;
+      const h = tip.offsetHeight || 36;
+      const left = Math.min(window.innerWidth - w - pad, evt.clientX + pad);
+      const top = Math.min(window.innerHeight - h - pad, evt.clientY + pad);
+      tip.style.left = Math.max(pad, left) + "px";
+      tip.style.top = Math.max(pad, top) + "px";
     }
     function hideTip() { tip.style.display = "none"; }
 
@@ -455,63 +566,107 @@
       return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
     }
 
+    function showLoginError(msg) {
+      const box = document.getElementById("loginErr");
+      document.getElementById("loginErrText").textContent = msg;
+      box.classList.remove("show");
+      void box.offsetWidth;
+      box.classList.add("show");
+    }
+
+    function clearLoginError() {
+      document.getElementById("loginErr").classList.remove("show");
+    }
+
     function togglePw() {
       const inp = document.getElementById("password");
-      inp.type = inp.type === "password" ? "text" : "password";
+      const btn = document.getElementById("pwToggleBtn");
+      if (inp.type === "password") {
+        inp.type = "text";
+        btn.textContent = "Ẩn";
+      } else {
+        inp.type = "password";
+        btn.textContent = "Hiện";
+      }
     }
 
     function switchTab(idx, btn) {
-      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".nav-btn[onclick^='switchTab']").forEach(b => b.classList.remove("active"));
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById("tab" + idx).classList.add("active");
+      document.getElementById("pageTitle").textContent = TAB_TITLES[idx] || "";
     }
 
     async function checkSession() {
-      const r = await fetch("/api/v1/admin/session");
-      const d = await r.json();
-      if (d.authenticated) {
-        showAdmin(d.username);
-      } else {
-        document.getElementById("loginView").style.display = "flex";
-        document.getElementById("adminView").classList.remove("active");
+      try {
+        const r = await fetch("/api/v1/admin/session");
+        const d = await r.json();
+        if (d.authenticated) {
+          showAdmin(d.username);
+        } else {
+          document.getElementById("loginView").style.display = "flex";
+          document.getElementById("adminView").classList.remove("active");
+        }
+      } catch (err) {
+        showLoginError("Không thể kết nối tới máy chủ kiểm tra phiên đăng nhập.");
       }
     }
 
     async function doLogin(e) {
       e.preventDefault();
-      const errBox = document.getElementById("loginErr");
-      errBox.classList.remove("show");
-      const username = document.getElementById("username").value;
+      clearLoginError();
+      const username = document.getElementById("username").value.trim();
       const password = document.getElementById("password").value;
-      const res = await fetch("/api/v1/admin/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        errBox.textContent = d.error || "Đăng nhập thất bại.";
-        errBox.classList.add("show");
+      if (!username) {
+        showLoginError("Vui lòng nhập tên tài khoản.");
+        document.getElementById("username").focus();
         return false;
       }
-      const d = await res.json();
-      showAdmin(d.username);
+      if (!password) {
+        showLoginError("Vui lòng nhập mật khẩu.");
+        document.getElementById("password").focus();
+        return false;
+      }
+
+      const btn = document.getElementById("loginSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "Đang xác thực...";
+      try {
+        const res = await fetch("/api/v1/admin/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showLoginError(d.error || `Đăng nhập thất bại (HTTP ${res.status}).`);
+          return false;
+        }
+        showAdmin(d.username);
+      } catch (err) {
+        showLoginError("Lỗi kết nối máy chủ khi đăng nhập. Vui lòng kiểm tra server.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Đăng nhập hệ thống";
+      }
       return false;
     }
 
-    async function doLogout() {
+    async function doLogout(expiredMsg) {
       if (autoTimer) toggleAuto();
-      await fetch("/api/v1/admin/logout", { method: "POST" });
+      await fetch("/api/v1/admin/logout", { method: "POST" }).catch(() => {});
       document.getElementById("adminView").classList.remove("active");
       document.getElementById("loginView").style.display = "flex";
       document.getElementById("password").value = "";
+      if (expiredMsg) showLoginError(expiredMsg);
     }
 
     function showAdmin(username) {
+      clearLoginError();
       document.getElementById("loginView").style.display = "none";
       document.getElementById("adminView").classList.add("active");
-      document.getElementById("userBadge").textContent = "User: " + (username || "admin");
+      document.getElementById("userBadge").textContent = "Quản trị viên: " + (username || "admin");
       loadOverview();
     }
 
@@ -530,32 +685,40 @@
     }
 
     async function loadOverview() {
-      const res = await fetch("/api/v1/admin/overview");
-      if (res.status === 401) { doLogout(); return; }
-      overviewData = await res.json();
-      renderAll();
+      try {
+        const res = await fetch("/api/v1/admin/overview");
+        if (res.status === 401) {
+          doLogout("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+          return;
+        }
+        overviewData = await res.json();
+        renderAll();
+      } catch (err) {
+        document.getElementById("topMeta").textContent = "Lỗi tải dữ liệu từ máy chủ.";
+      }
     }
 
-    /* ---------- SVG Chart Helpers ---------- */
-    function renderHorizBarChart(containerId, items, color = "#2563eb", maxValOverride = null) {
+    /* ---------- SVG CHARTS ---------- */
+    function renderHorizBarChart(containerId, items, defaultColor = "#2563eb", maxValOverride = null) {
       const el = document.getElementById(containerId);
-      if (!items || !items.length) { el.innerHTML = "<p>Chưa có dữ liệu.</p>"; return; }
-      const W = 540, rowH = 28, padL = 135, padR = 55, padT = 8;
-      const H = padT + items.length * rowH + 10;
-      const maxVal = maxValOverride || Math.max(...items.map(i => i.value), 1);
+      if (!items || !items.length) { el.innerHTML = "<p style='color:#64748b;'>Chưa có dữ liệu.</p>"; return; }
+      const W = 540, rowH = 30, padL = 155, padR = 72, padT = 8;
+      const H = padT + items.length * rowH + 8;
+      const maxVal = maxValOverride || Math.max(...items.map(i => Number(i.value) || 0), 1);
       const plotW = W - padL - padR;
 
       let bars = "";
       items.forEach((it, idx) => {
+        const val = Number(it.value) || 0;
         const y = padT + idx * rowH;
-        const bw = Math.max(2, (it.value / maxVal) * plotW);
-        const fill = it.color || color;
+        const bw = val > 0 ? Math.max(4, (val / maxVal) * plotW) : 0;
+        const fill = it.color || defaultColor;
         bars += `
-          <text x="${padL - 8}" y="${y + 17}" text-anchor="end" font-size="11.5" fill="#334155">${escapeHtml(it.label)}</text>
-          <rect x="${padL}" y="${y + 4}" width="${plotW}" height="18" rx="4" fill="#f1f5f9"/>
-          <rect x="${padL}" y="${y + 4}" width="${bw.toFixed(1)}" height="18" rx="4" fill="${fill}"
-            onmousemove="showTip(evt, '<b>${escapeHtml(it.label)}</b>: ${it.fmt || it.value}')" onmouseout="hideTip()"/>
-          <text x="${padL + bw + 6}" y="${y + 17}" font-size="11" font-weight="600" fill="#0f172a">${it.fmt || it.value}</text>
+          <text x="${padL - 8}" y="${y + 18}" text-anchor="end" font-size="11.5" fill="#334155">${escapeHtml(it.label)}</text>
+          <rect x="${padL}" y="${y + 4}" width="${plotW}" height="19" rx="5" fill="#f1f5f9"/>
+          <rect x="${padL}" y="${y + 4}" width="${bw.toFixed(1)}" height="19" rx="5" fill="${fill}"
+            onmousemove="showTip(evt, '<b>${escapeHtml(it.label)}</b>: ${escapeHtml(it.fmt ?? val)}')" onmouseout="hideTip()"/>
+          <text x="${padL + bw + 7}" y="${y + 18}" font-size="11" font-weight="600" fill="#0f172a">${escapeHtml(it.fmt ?? val)}</text>
         `;
       });
       el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%">${bars}</svg>`;
@@ -563,41 +726,45 @@
 
     function renderDonutChart(containerId, slices) {
       const el = document.getElementById(containerId);
-      const total = slices.reduce((s, a) => s + a.value, 0);
-      if (!total) { el.innerHTML = "<p style='color:#64748b;font-size:0.85rem;'>Chưa có dữ liệu phát sinh.</p>"; return; }
+      const total = slices.reduce((s, a) => s + (Number(a.value) || 0), 0);
+      if (!total) {
+        el.innerHTML = "<p style='color:#64748b;font-size:0.85rem;'>Chưa có lượt truy vấn nào được ghi nhận.</p>";
+        return;
+      }
       const cx = 95, cy = 95, r = 68, circ = 2 * Math.PI * r;
       let offset = 0;
       let arcs = "";
       slices.forEach(s => {
-        if (s.value <= 0) return;
-        const frac = s.value / total;
+        const val = Number(s.value) || 0;
+        if (val <= 0) return;
+        const frac = val / total;
         const len = frac * circ;
         arcs += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="${s.color}" stroke-width="26"
           stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"
           transform="rotate(-90 ${cx} ${cy})"
-          onmousemove="showTip(evt, '<b>${escapeHtml(s.label)}</b>: ${s.value} (${(frac*100).toFixed(1)}%)')" onmouseout="hideTip()"/>`;
+          onmousemove="showTip(evt, '<b>${escapeHtml(s.label)}</b>: ${val} (${(frac * 100).toFixed(1)}%)')" onmouseout="hideTip()"/>`;
         offset += len;
       });
       const leg = slices.map(s => `<span class="leg-item"><span class="dot" style="background:${s.color}"></span>${escapeHtml(s.label)}: <b>${s.value}</b></span>`).join("");
       el.innerHTML = `
-        <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
           <svg viewBox="0 0 190 190" width="175" height="175">
             ${arcs}
-            <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">${total}</text>
+            <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="20" font-weight="800" fill="#0f172a">${total}</text>
             <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="10.5" fill="#64748b">Tổng mẫu</text>
           </svg>
-          <div style="display:flex;flex-direction:column;gap:7px;font-size:0.82rem;">${leg}</div>
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:0.82rem;">${leg}</div>
         </div>
       `;
     }
 
-    function renderGroupedBarChart(containerId, groups, series) {
+    function renderGroupedBarChart(containerId, groups, series, maxValOverride = null) {
       const el = document.getElementById(containerId);
-      const W = 560, H = 250, padL = 42, padR = 14, padT = 18, padB = 34;
+      const W = 560, H = 255, padL = 44, padR = 14, padT = 18, padB = 34;
       const plotW = W - padL - padR, plotH = H - padT - padB;
-      const maxVal = Math.max(...groups.flatMap(g => series.map(s => g.values[s.key] || 0)), 1);
+      const maxVal = maxValOverride || Math.max(...groups.flatMap(g => series.map(s => Number(g.values[s.key]) || 0)), 1);
       const gw = plotW / groups.length;
-      const bw = Math.min(26, (gw - 16) / series.length);
+      const bw = Math.min(28, (gw - 18) / series.length);
 
       let svg = "";
       for (let t = 0; t <= 4; t++) {
@@ -609,7 +776,7 @@
       groups.forEach((g, gi) => {
         const gx = padL + gi * gw + (gw - bw * series.length) / 2;
         series.forEach((s, si) => {
-          const val = g.values[s.key] || 0;
+          const val = Number(g.values[s.key]) || 0;
           const bh = (val / maxVal) * plotH;
           const x = gx + si * bw;
           const y = padT + plotH - bh;
@@ -636,10 +803,10 @@
       /* TAB 1: TELEMETRY */
       const ml = tel.mean_latencies_ms || {};
       document.getElementById("telKpis").innerHTML = `
-        <div class="kpi"><div class="lbl">Tổng lượt Botchat</div><div class="val">${tel.total_requests || 0}</div><div class="sub">Ghi nhận qua cả Chatbot &amp; Playground</div></div>
-        <div class="kpi"><div class="lbl">Độ trễ TB toàn trình</div><div class="val">${(ml.t_total_ms || 0).toFixed(1)} ms</div><div class="sub">Retrieval TB: ${(ml.t_retrieval_ms || 0).toFixed(1)} ms</div></div>
-        <div class="kpi"><div class="lbl">Peak VRAM Ghi nhận</div><div class="val">${(tel.max_peak_vram_gb || 0).toFixed(3)} GB</div><div class="sub">${escapeHtml(gpu.device_name || "CPU")}</div></div>
-        <div class="kpi"><div class="lbl">Toàn vẹn Dữ liệu</div><div class="val">${integrity.sha256_verified ? "OK" : "ERROR"}</div><div class="sub">Router: ${h.router_checkpoint_loaded ? "Checkpoint Ready" : "Rule Fallback"} · ${escapeHtml(h.dense_backend)}</div></div>
+        <div class="kpi"><div class="lbl">Tổng lượt Botchat</div><div class="val">${tel.total_requests || 0}</div><div class="sub">Ghi nhận qua cả Chatbot &amp; Lab</div></div>
+        <div class="kpi green"><div class="lbl">Độ trễ TB toàn trình</div><div class="val">${(ml.t_total_ms || 0).toFixed(1)} ms</div><div class="sub">Retrieval TB: ${(ml.t_retrieval_ms || 0).toFixed(1)} ms</div></div>
+        <div class="kpi amber"><div class="lbl">Peak VRAM Ghi nhận</div><div class="val">${(tel.max_peak_vram_gb || 0).toFixed(3)} GB</div><div class="sub">${escapeHtml(gpu.device_name || "CPU")}</div></div>
+        <div class="kpi purple"><div class="lbl">Toàn vẹn Test Set</div><div class="val">${integrity.sha256_verified ? "SHA-256 OK" : "ERROR"}</div><div class="sub">Router: ${h.router_checkpoint_loaded ? "Checkpoint Ready" : "Rule Fallback"} · ${escapeHtml(h.dense_backend)}</div></div>
       `;
 
       renderHorizBarChart("chartPhaseLatency", [
@@ -660,9 +827,9 @@
       const tok = cs.token_stats || {};
       document.getElementById("dataKpis").innerHTML = `
         <div class="kpi"><div class="lbl">Tổng Tài liệu Spec</div><div class="val">${cm.total_documents || 0}</div><div class="sub">Phiên bản ${escapeHtml(cm.corpus_version)}</div></div>
-        <div class="kpi"><div class="lbl">Thương hiệu / Nhóm</div><div class="val">${cm.total_brands || 0} / 9</div><div class="sub">Cập nhật RTX 5090, Core Ultra, Z890, CUDIMM</div></div>
-        <div class="kpi"><div class="lbl">Độ dài Chunk (tokens)</div><div class="val">${tok.mean || 0}</div><div class="sub">Min ${tok.min || 0} · P95 ${tok.p95 || 0} · Max ${tok.max || 0} (&le;500: ${tok.pct_le_500 || 0}%)</div></div>
-        <div class="kpi"><div class="lbl">Header Compliance</div><div class="val">${((cs.header_compliance_rate || 0) * 100).toFixed(0)}%</div><div class="sub">Tokenizer: ${escapeHtml(cs.tokenizer_backend)}</div></div>
+        <div class="kpi green"><div class="lbl">Thương hiệu / Nhóm</div><div class="val">${cm.total_brands || 0} / 9</div><div class="sub">Cập nhật RTX 5090, Core Ultra, Z890, CUDIMM</div></div>
+        <div class="kpi amber"><div class="lbl">Độ dài Chunk (tokens)</div><div class="val">${tok.mean || 0}</div><div class="sub">Min ${tok.min || 0} · P95 ${tok.p95 || 0} · Max ${tok.max || 0} (&le;500: ${tok.pct_le_500 || 0}%)</div></div>
+        <div class="kpi purple"><div class="lbl">Header Compliance</div><div class="val">${((cs.header_compliance_rate || 0) * 100).toFixed(0)}%</div><div class="sub">Tokenizer: ${escapeHtml(cs.tokenizer_backend)}</div></div>
       `;
 
       const cats = Object.entries(cm.categories || {}).sort((a, b) => b[1] - a[1]);
@@ -697,9 +864,9 @@
 
       document.getElementById("benchKpis").innerHTML = `
         <div class="kpi"><div class="lbl">P · Factual (0–2, n=400)</div><div class="val">${(pT2.factual_correctness_mean_0_2 || 0).toFixed(4)}</div><div class="sub">Điểm 2: ${pT2.exact_score_2_rate_pct || 0}% · Faithfulness: ${pT2.faithfulness_mean || 1}</div></div>
-        <div class="kpi"><div class="lbl">P · Retrieval Recall@4</div><div class="val">${(pT1.recall@4 || 0).toFixed(4)}</div><div class="sub">MRR@10: ${(pT1.mrr@10 || 0).toFixed(4)} · Halluc: ${pT2.hallucination_rate_pct || 0}%</div></div>
-        <div class="kpi"><div class="lbl">Live NF4 20-Mẫu (RTX 3050)</div><div class="val">${live20 ? live20.tier2_quality.factual_correctness_mean_0_2.toFixed(2) : "Chưa chạy"}</div><div class="sub">${live20 ? `Halluc ${live20.tier2_quality.hallucination_rate_pct}% · VRAM ${live20.tier3_efficiency.peak_vram_gb} GB` : "Chạy --mode live_engine"}</div></div>
-        <div class="kpi"><div class="lbl">Lưu ý Chế độ Benchmark</div><div class="val">${escapeHtml((d.master_benchmark || {}).execution_mode || "local_verify")}</div><div class="sub">Chạy lại trên RTX 3090 để chốt TTFT / Tokens/s</div></div>
+        <div class="kpi green"><div class="lbl">P · Retrieval Recall@4</div><div class="val">${(pT1["recall@4"] || 0).toFixed(4)}</div><div class="sub">MRR@10: ${(pT1["mrr@10"] || 0).toFixed(4)} · Halluc: ${pT2.hallucination_rate_pct || 0}%</div></div>
+        <div class="kpi amber"><div class="lbl">Live NF4 20-Mẫu (RTX 3050)</div><div class="val">${live20 ? live20.tier2_quality.factual_correctness_mean_0_2.toFixed(2) : "Chưa chạy"}</div><div class="sub">${live20 ? `Halluc ${live20.tier2_quality.hallucination_rate_pct}% · VRAM ${live20.tier3_efficiency.peak_vram_gb} GB` : "Chạy --mode live_engine"}</div></div>
+        <div class="kpi purple"><div class="lbl">Chế độ Benchmark chính</div><div class="val">${escapeHtml((d.master_benchmark || {}).execution_mode || "local_verify")}</div><div class="sub">Chạy lại trên RTX 3090 để chốt TTFT / Tokens/s</div></div>
       `;
 
       const rv = (d.retrieval_validation || {}).stage_comparisons || {};
@@ -711,16 +878,16 @@
       ].map(x => ({
         label: x.label,
         values: {
-          r1: ((rv[x.key]?.overall?.["recall@1"] || 0) * 100).toFixed(1) * 1,
-          r4: ((rv[x.key]?.overall?.["recall@4"] || 0) * 100).toFixed(1) * 1,
-          mrr: ((rv[x.key]?.overall?.["mrr@10"] || 0) * 100).toFixed(1) * 1,
+          r1: Number(((rv[x.key]?.overall?.["recall@1"] || 0) * 100).toFixed(1)),
+          r4: Number(((rv[x.key]?.overall?.["recall@4"] || 0) * 100).toFixed(1)),
+          mrr: Number(((rv[x.key]?.overall?.["mrr@10"] || 0) * 100).toFixed(1)),
         }
       }));
       renderGroupedBarChart("chartRetrievalVal", rvGroups, [
         { key: "r1", label: "Recall@1 (%)", color: "#2563eb" },
         { key: "r4", label: "Recall@4 (%)", color: "#16a34a" },
         { key: "mrr", label: "MRR@10 (%)", color: "#d97706" },
-      ]);
+      ], 100);
 
       const scList = ["T1", "T2", "T3a", "T3b"];
       renderGroupedBarChart("chartMainBench", scList.map(sc => ({
@@ -736,7 +903,7 @@
         { key: "B1", label: "B1", color: "#2563eb" },
         { key: "B2", label: "B2", color: "#dc2626" },
         { key: "P", label: "P (Đề xuất)", color: "#16a34a" },
-      ]);
+      ], 2.0);
 
       const abKeys = [
         { k: "P_proposed_system", l: "Full P" },
@@ -756,7 +923,27 @@
         { key: "ov", label: "Overall Factual (0-2)", color: "#2563eb" },
         { key: "t2", label: "T2 Visual (0-2)", color: "#16a34a" },
         { key: "t3b", label: "T3b Contradiction (0-2)", color: "#d97706" },
-      ]);
+      ], 2.0);
+
+      const allOrder = [
+        "B0_text_only", "B1_text_rag", "B2_standalone_vlm", "P_proposed_system",
+        "A1_P_minus_VQE", "A2_P_minus_BM25", "A3_P_minus_Router", "A4_P_minus_ImageAtGen"
+      ];
+      document.getElementById("masterTableBody").innerHTML = allOrder
+        .filter(k => mb[k])
+        .map(k => {
+          const ov = mb[k].overall || {};
+          const r1 = ov.tier1_retrieval || {};
+          const q2 = ov.tier2_quality || {};
+          return `<tr>
+            <td><b>${escapeHtml(k)}</b></td>
+            <td>${(r1["recall@4"] || 0).toFixed(4)}</td>
+            <td>${(r1["mrr@10"] || 0).toFixed(4)}</td>
+            <td><b>${(q2.factual_correctness_mean_0_2 || 0).toFixed(4)}</b></td>
+            <td>${(q2.exact_score_2_rate_pct || 0).toFixed(2)}%</td>
+            <td><span class="badge ${(q2.hallucination_rate_pct || 0) <= 10 ? 'ok' : ((q2.hallucination_rate_pct || 0) <= 30 ? 'warn' : 'bad')}">${(q2.hallucination_rate_pct || 0).toFixed(2)}%</span></td>
+          </tr>`;
+        }).join("");
 
       const figs = d.figures || [];
       document.getElementById("figGallery").innerHTML = figs.map(fn => `
@@ -769,15 +956,28 @@
       /* TAB 4: EDGE VRAM, STT & ERRORS */
       renderEdgeChart(d.edge_stress_test);
       const stt = d.stt_benchmark || {};
+      renderHorizBarChart("chartSttWer", [
+        { label: "WER thô (PhoWhisper)", value: stt.mean_wer_raw || 0, fmt: String(stt.mean_wer_raw || 0), color: "#dc2626" },
+        { label: "WER sau chuẩn hóa", value: stt.mean_wer_normalized || 0, fmt: `${stt.mean_wer_normalized || 0} (-${stt.relative_wer_reduction_pct || 0}%)`, color: "#16a34a" },
+      ], "#16a34a", Math.max(1.2, stt.mean_wer_raw || 1.2));
+
       const errSum = d.error_analysis || {};
       const tax = errSum.taxonomy_counts || {};
-      renderHorizBarChart("chartSttAndErrors", [
-        { label: "STT WER Thô", value: stt.mean_wer_raw || 0, fmt: String(stt.mean_wer_raw || 0), color: "#dc2626" },
-        { label: "STT WER Sau chuẩn hóa", value: stt.mean_wer_normalized || 0, fmt: `${stt.mean_wer_normalized || 0} (-${stt.relative_wer_reduction_pct || 0}%)`, color: "#16a34a" },
-        { label: "Lỗi Tổng hợp (P)", value: tax.ERR_SYNTHESIS_REASONING || 0, color: "#7c3aed" },
-        { label: "Lỗi Truy xuất (P)", value: tax.ERR_RETRIEVAL_MISMATCH || 0, color: "#d97706" },
-        { label: "Lỗi OCR Thị giác (P)", value: tax.ERR_VISION_OCR || 0, color: "#2563eb" },
+      renderHorizBarChart("chartErrorTax", [
+        { label: "ERR_SYNTHESIS_REASONING", value: tax.ERR_SYNTHESIS_REASONING || 0, color: "#7c3aed" },
+        { label: "ERR_RETRIEVAL_MISMATCH", value: tax.ERR_RETRIEVAL_MISMATCH || 0, color: "#d97706" },
+        { label: "ERR_VISION_OCR", value: tax.ERR_VISION_OCR || 0, color: "#2563eb" },
       ]);
+
+      document.getElementById("errSamplesBody").innerHTML = (errSum.sample_cases || []).slice(0, 12).map(c => `
+        <tr>
+          <td><b>${escapeHtml(c.Query_ID)}</b></td>
+          <td>${escapeHtml(c.Sub_Scenario)}</td>
+          <td><span class="badge warn">${escapeHtml(c.error_tag)}</span></td>
+          <td>${c.factual_score}</td>
+          <td>${escapeHtml((c.retrieved_doc_ids || []).join(", "))}</td>
+        </tr>
+      `).join("");
     }
 
     function renderEdgeChart(edge) {
@@ -811,7 +1011,7 @@
         svg += `<text x="${toX(i)}" y="${H - 10}" text-anchor="middle" font-size="11" fill="#334155">${t.context_length}</text>`;
       });
       noOff.forEach((t, i) => {
-        svg += `<rect x="${toX(i)-4}" y="${toY(t.peak_vram_gb)-4}" width="8" height="8" fill="#dc2626"
+        svg += `<rect x="${toX(i) - 4}" y="${toY(t.peak_vram_gb) - 4}" width="8" height="8" fill="#dc2626"
           onmousemove="showTip(evt, 'No Offload ctx=${t.context_length}: <b>${t.peak_vram_gb} GB</b> (${t.status})')" onmouseout="hideTip()"/>`;
       });
 
@@ -853,11 +1053,13 @@
 
     async function runPlayground() {
       const out = document.getElementById("pgOut");
+      const sum = document.getElementById("pgSummary");
       const q = document.getElementById("pgQuery").value.trim();
       const variant = document.getElementById("pgVariant").value;
       const imgFile = document.getElementById("pgImage").files[0];
       if (!q && !imgFile) return;
       out.textContent = "Đang chạy chẩn đoán...";
+      sum.innerHTML = "";
 
       const form = new FormData();
       form.append("query_text", q);
@@ -866,8 +1068,15 @@
       if (imgFile) form.append("image", imgFile);
 
       const res = await fetch("/api/v1/admin/playground", { method: "POST", body: form });
-      if (res.status === 401) { doLogout(); return; }
+      if (res.status === 401) { doLogout("Phiên đăng nhập đã hết hạn."); return; }
       const d = await res.json();
+      const lv = d.latency_vram || {};
+      sum.innerHTML = `
+        <span class="badge">${escapeHtml(d.system_variant)}</span>
+        <span class="badge ok">Route: ${escapeHtml(d.route_state)}</span>
+        <span class="badge">Total: ${(lv.t_total_ms || 0).toFixed(1)} ms</span>
+        <span class="badge warn">Peak VRAM: ${(lv.peak_vram_gb || 0).toFixed(3)} GB</span>
+      `;
       out.textContent = JSON.stringify({
         system_variant: d.system_variant,
         route_state: d.route_state,

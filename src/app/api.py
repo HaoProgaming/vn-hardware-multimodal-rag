@@ -73,6 +73,12 @@ def create_app(
         )
         return JSONResponse(payload)
 
+    def _unauth_response() -> JSONResponse:
+        return JSONResponse(
+            {"error": "Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập.", "code": "UNAUTHORIZED"},
+            status_code=401,
+        )
+
     @app.get("/api/v1/admin/session")
     async def admin_session(request: Request) -> JSONResponse:
         user = auth.get_authenticated_user(request.headers.get("cookie"))
@@ -83,8 +89,9 @@ def create_app(
         data = await request.json()
         uname = str(data.get("username", ""))
         pw = str(data.get("password", ""))
-        if not auth.verify_credentials(uname, pw):
-            return JSONResponse({"error": "Sai tài khoản hoặc mật khẩu"}, status_code=401)
+        ok, err_code, err_msg = auth.authenticate_detailed(uname, pw)
+        if not ok:
+            return JSONResponse({"error": err_msg, "code": err_code}, status_code=401)
         token = auth.create_session_token(auth.username)
         resp = JSONResponse({"authenticated": True, "username": auth.username})
         resp.headers["Set-Cookie"] = auth.build_set_cookie_header(token)
@@ -100,19 +107,19 @@ def create_app(
     @app.get("/api/v1/admin/overview")
     async def admin_overview(request: Request) -> JSONResponse:
         if not _check_admin(request):
-            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            return _unauth_response()
         return JSONResponse(service.admin_overview())
 
     @app.get("/api/v1/telemetry")
     async def telemetry(request: Request) -> JSONResponse:
         if not _check_admin(request):
-            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            return _unauth_response()
         return JSONResponse(service.telemetry())
 
     @app.get("/api/v1/admin/figures/{filename}")
     async def admin_figure(filename: str, request: Request) -> Any:
         if not _check_admin(request):
-            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            return _unauth_response()
         fig_path = service.resolve_figure_path(filename)
         if fig_path is None or not fig_path.is_file():
             return JSONResponse({"error": "Figure not found"}, status_code=404)
@@ -128,7 +135,7 @@ def create_app(
         audio: UploadFile | None = File(None),
     ) -> JSONResponse:
         if not _check_admin(request):
-            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            return _unauth_response()
         img_bytes = await image.read() if image is not None else None
         img_name = image.filename if image is not None else None
         aud_bytes = await audio.read() if audio is not None else None
