@@ -243,3 +243,13 @@ Kiến trúc phân tầng mô-đun:
 4. Kèm mã băm SHA-256 của tập Test và khẳng định không dùng Test Set để tuning.
 5. Có mục thảo luận thẳng thắn về hạn chế và Negative Results.
 6. Slide bảo vệ 15 phút theo luồng: `Problem → Method → Experiment → Result → Contribution`.
+
+---
+
+## Phụ lục: Mã băm SHA-256 Đóng băng Tập Kiểm thử Chuẩn (Cuối Tuần 4)
+
+- **Tệp dữ liệu**: `data/test_gold_frozen/test_gold_v1.jsonl` (**400 mẫu**: `T1=150`, `T2=150`, `T3=100`; khóa chỉ đọc `chmod 444`)
+- **Tệp mã băm**: `data/test_gold_frozen/checksums.sha256`
+- **SHA-256**: `0af52bba113e299d110402b24002c5529558537e65a75feb9b2f2b1e03b75840`
+- **Biên bản chi tiết**: Xem [appendix_frozen_testset_sha256.md](file:///e:/vn-hardware-multimodal-rag/docs/appendix_frozen_testset_sha256.md).
+

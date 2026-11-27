@@ -1,0 +1,16 @@
+{
+  "seed": 42,
+  "train_samples": 900,
+  "val_samples": 225,
+  "train_label_counts": {
+    "TEXT_ONLY": 300,
+    "VISUAL_REQUIRED": 300,
+    "BLURRY_OR_IRRELEVANT": 300
+  },
+  "val_label_counts": {
+    "TEXT_ONLY": 75,
+    "VISUAL_REQUIRED": 75,
+    "BLURRY_OR_IRRELEVANT": 75
+  },
+  "strict_disjoint_from_test": true
+}

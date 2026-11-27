@@ -44,6 +44,10 @@ data/processed_chunks/*
 !data/processed_chunks/chunking_stats.json
 data/train_val_router/*
 !data/train_val_router/.gitkeep
+!data/train_val_router/train_router.jsonl
+!data/train_val_router/val_router.jsonl
+!data/train_val_router/router_dataset_manifest.json
+!data/train_val_router/images/
 
 # Frozen Gold Test Set protection (track checksums & README, avoid leaking unapproved drafts)
 !data/test_gold_frozen/.gitkeep

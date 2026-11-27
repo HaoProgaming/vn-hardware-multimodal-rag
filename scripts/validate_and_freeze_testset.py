@@ -15,7 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.utils.reproducibility import compute_sha256
+from src.utils.reproducibility import compute_sha256, verify_frozen_test_set
 
 
 REQUIRED_FIELDS = (
@@ -50,8 +50,9 @@ def load_corpus_doc_ids(corpus_path: Path | str) -> set[str]:
 def validate_test_records(
     records: list[dict[str, Any]],
     valid_doc_ids: set[str],
+    check_images: bool = True,
 ) -> dict[str, Any]:
-    """Kiểm định schema, tính duy nhất Query_ID và ánh xạ Ground_Truth_Doc_IDs."""
+    """Kiểm định schema, tính duy nhất Query_ID, ảnh đính kèm và ánh xạ Ground_Truth_Doc_IDs."""
     errors: list[str] = []
     seen_qids: set[str] = set()
     scenario_counts: Counter[str] = Counter()
@@ -103,8 +104,13 @@ def validate_test_records(
                         f"Dòng {idx} ({qid}): Ground_Truth_Doc_ID '{doc_id}' không tồn tại trong corpus!"
                     )
 
-        if scen == "T2" and not str(rec.get("Image_Path") or "").strip():
+        img_rel = str(rec.get("Image_Path") or "").strip()
+        if scen == "T2" and not img_rel:
             errors.append(f"Dòng {idx} ({qid}): Nhóm T2 (đa phương thức) bắt buộc có Image_Path.")
+        elif img_rel and check_images:
+            img_abs = Path(img_rel) if Path(img_rel).is_absolute() else (PROJECT_ROOT / img_rel)
+            if not img_abs.is_file():
+                errors.append(f"Dòng {idx} ({qid}): Không tìm thấy tệp ảnh '{img_rel}'.")
 
     return {
         "valid": len(errors) == 0,
@@ -138,12 +144,16 @@ def freeze_testset(
     checksum_path: Path | str,
     make_readonly: bool = True,
 ) -> str:
-    """Đóng băng tập Test cuối Tuần 4 bằng checksums.sha256 và đặt quyền chỉ đọc."""
+    """Đóng băng tập Test cuối Tuần 4 bằng checksums.sha256 và đặt quyền chỉ đọc (chmod 444)."""
     t_path = Path(testset_path)
     c_path = Path(checksum_path)
     digest = compute_sha256(t_path)
     c_path.parent.mkdir(parents=True, exist_ok=True)
+    if c_path.exists():
+        os.chmod(c_path, stat.S_IRUSR | stat.S_IWUSR)
     c_path.write_text(f"{digest}  {t_path.name}\n", encoding="utf-8")
+
+    verify_frozen_test_set(t_path, c_path)
 
     if make_readonly:
         os.chmod(t_path, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
