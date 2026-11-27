@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -43,42 +44,73 @@ class LocalTransformers4BitEngine(BaseInferenceEngine):
         self.max_memory = inf_cfg.get("max_memory", {0: "3300MiB", "cpu": "12GiB"})
         self.sequential_offload = bool(inf_cfg.get("sequential_offload", True))
         self.max_pixels = int(inf_cfg.get("models", {}).get("vlm_vision_max_pixels", 401408))
+        self.resolved_model_name = self._resolve_compatible_model_name(model_name)
         self._model: Any = None
         self._processor: Any = None
+        self._is_vlm: bool = "VL" in self.resolved_model_name.upper()
+
+    @staticmethod
+    def _has_package(pkg_name: str) -> bool:
+        return importlib.util.find_spec(pkg_name) is not None
+
+    @classmethod
+    def _resolve_compatible_model_name(cls, model_name: str) -> str:
+        """Falls back from `-AWQ` to base BF16/FP16 repo (for NF4/4-bit) when AWQ runtime is absent."""
+        import transformers
+
+        if not model_name.upper().endswith("-AWQ"):
+            return model_name
+        has_awq = cls._has_package("awq") or cls._has_package("autoawq")
+        tf_major = int(str(transformers.__version__).split(".", 1)[0])
+        if not has_awq or tf_major >= 5:
+            fallback_repo = model_name[:-4]
+            print(
+                f"[EngineFactory] AWQ runtime unavailable (transformers=={transformers.__version__}); "
+                f"falling back to {fallback_repo} with 4-bit NF4 / FP16 max_memory."
+            )
+            return fallback_repo
+        return model_name
 
     def load(self) -> None:
-        """Nạp mô hình 4-bit vào VRAM 3050 (chỉ gọi khi bắt đầu pha suy luận)."""
+        """Nạp mô hình 4-bit NF4 (hoặc FP16 với max_memory) vào VRAM RTX 3050."""
         if self._model is not None:
             return
         import torch
-        from transformers import AutoModelForCausalLM, AutoProcessor, BitsAndBytesConfig
+        from transformers import AutoModelForCausalLM, AutoProcessor, AutoTokenizer
 
-        is_vlm = "VL" in self.model_name.upper()
-        bnb_config = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_compute_dtype=torch.float16,
-            bnb_4bit_use_double_quant=True,
-        )
-        self._processor = AutoProcessor.from_pretrained(self.model_name)
+        load_kwargs: dict[str, Any] = {
+            "device_map": "auto",
+            "max_memory": self.max_memory,
+            "dtype": torch.float16,
+        }
 
-        if is_vlm:
+        is_prequantized = "AWQ" in self.resolved_model_name.upper()
+        if (not is_prequantized) and self._has_package("bitsandbytes"):
+            from transformers import BitsAndBytesConfig
+
+            load_kwargs["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_compute_dtype=torch.float16,
+                bnb_4bit_use_double_quant=True,
+            )
+
+        if self._is_vlm:
             from transformers import Qwen2_5_VLForConditionalGeneration
 
+            self._processor = AutoProcessor.from_pretrained(
+                self.resolved_model_name,
+                max_pixels=self.max_pixels,
+            )
             self._model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-                self.model_name,
-                device_map="auto",
-                max_memory=self.max_memory,
-                quantization_config=bnb_config if "AWQ" not in self.model_name.upper() else None,
-                torch_dtype=torch.float16,
+                self.resolved_model_name,
+                **load_kwargs,
             )
         else:
+            self._processor = AutoTokenizer.from_pretrained(self.resolved_model_name)
             self._model = AutoModelForCausalLM.from_pretrained(
-                self.model_name,
-                device_map="auto",
-                max_memory=self.max_memory,
-                quantization_config=bnb_config if "AWQ" not in self.model_name.upper() else None,
-                torch_dtype=torch.float16,
+                self.resolved_model_name,
+                **load_kwargs,
             )
         self._model.eval()
 
@@ -90,14 +122,14 @@ class LocalTransformers4BitEngine(BaseInferenceEngine):
         max_new_tokens: int = 512,
         temperature: float = 0.0,
     ) -> str:
-        """Suy luận tất định trên Transformers 4-bit và dọn VRAM nếu bật sequential_offload."""
+        """Suy luận tất định trên GPU RTX 3050."""
         import torch
 
         self.load()
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
         ]
-        if image_path is not None:
+        if image_path is not None and self._is_vlm:
             from PIL import Image
 
             with Image.open(image_path) as img:
@@ -131,20 +163,24 @@ class LocalTransformers4BitEngine(BaseInferenceEngine):
                 return_tensors="pt",
             ).to(self._model.device)
 
+        gen_kwargs: dict[str, Any] = {
+            "max_new_tokens": max_new_tokens,
+            "do_sample": False,
+        }
+        if temperature > 0.0:
+            gen_kwargs["do_sample"] = True
+            gen_kwargs["temperature"] = temperature
+        elif getattr(self._model, "generation_config", None) is not None:
+            self._model.generation_config.temperature = None
+            self._model.generation_config.top_p = None
+            self._model.generation_config.top_k = None
+
         with torch.no_grad():
-            generated_ids = self._model.generate(
-                **inputs,
-                max_new_tokens=max_new_tokens,
-                do_sample=False,
-                temperature=None if temperature == 0.0 else temperature,
-            )
+            generated_ids = self._model.generate(**inputs, **gen_kwargs)
         trimmed = generated_ids[:, inputs["input_ids"].shape[1] :]
         output_text = self._processor.batch_decode(
             trimmed, skip_special_tokens=True, clean_up_tokenization_spaces=False
         )[0]
-
-        if self.sequential_offload:
-            self.unload()
         return output_text.strip()
 
     def unload(self) -> None:

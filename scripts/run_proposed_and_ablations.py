@@ -110,11 +110,14 @@ def main() -> int:
     parser.add_argument("--max-samples", type=int, default=0)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--use-hf-retriever", action="store_true")
+    parser.add_argument("--skip-qlora-check", action="store_true")
     args = parser.parse_args()
 
     set_global_seed(args.seed)
     hw_profile = detect_hardware_profile(args.profile)
     git_commit = _get_git_commit()
+    is_live_sanity = args.mode == "live_engine" and args.max_samples > 0
+    skip_qlora = args.skip_qlora_check or is_live_sanity
 
     p_cfg = load_yaml(PROJECT_ROOT / "configs/p_proposed_system.yaml")
     abl_cfg = load_yaml(PROJECT_ROOT / "configs/ablations.yaml").get("ablations", {})
@@ -155,14 +158,17 @@ def main() -> int:
             use_hf_retriever=args.use_hf_retriever,
         )
         try:
-            if variant == "p":
+            if variant == "p" and not skip_qlora:
                 qlora_dec = run_wp51_partition_b_compliance_check(pipeline, seed=args.seed)
                 print(
                     f"[WP5.1] QLoRA check: cite={qlora_dec['val_citation_compliance_pct']}% | "
                     f"refuse={qlora_dec['val_t3_refusal_pct']}% | triggered={qlora_dec['qlora_triggered']}"
                 )
 
-            out_dir = PROJECT_ROOT / "experiments" / run_id
+            folder_name = (
+                f"{run_id}_sanity_live_{len(records)}" if is_live_sanity else run_id
+            )
+            out_dir = PROJECT_ROOT / "experiments" / folder_name
             summary = run_single_baseline(
                 system_key=variant,
                 pipeline=pipeline,
@@ -172,6 +178,7 @@ def main() -> int:
                 seed=args.seed,
                 use_rag=True,
                 git_commit=git_commit,
+                show_progress=(args.mode == "live_engine"),
             )
         finally:
             pipeline.close()
@@ -185,11 +192,15 @@ def main() -> int:
         t2 = ov["tier2_quality"]
         t3 = ov["tier3_efficiency"]
         print(
-            f"  [{run_id:22s}] Factual(0-2)={t2['factual_correctness_mean_0_2']:.4f} "
+            f"  [{folder_name:28s}] Factual(0-2)={t2['factual_correctness_mean_0_2']:.4f} "
             f"({t2['factual_correctness_pct']:.2f}%) | Score2={t2['exact_score_2_rate_pct']:.2f}% | "
             f"Faith={t2['faithfulness_mean']:.4f} | Halluc={t2['hallucination_rate_pct']:.2f}% | "
             f"R@4={t1['recall@4']:.4f} | MRR@10={t1['mrr@10']:.4f} | Mean={t3['mean_t_total_ms']:.2f} ms"
         )
+
+    if is_live_sanity:
+        print(f"[Proposed+Ablations] Live sanity check finished ({len(records)} samples); master_benchmark_summary.json preserved.")
+        return 0
 
     # Combine with existing B0, B1, B2 summaries into master_benchmark_summary.json
     master_systems: dict[str, Any] = {}

@@ -279,7 +279,18 @@ class ProposedSystemPipeline:
         )
         self._engines: dict[str, BaseInferenceEngine] = {}
 
+    def _unload_other_engines(self, keep_role: str | None = None) -> None:
+        """Releases unused loaded models when sequential_offload=True (4GB VRAM guard)."""
+        for other_role in list(self._engines):
+            if other_role != keep_role:
+                self._engines.pop(other_role).unload()
+        if keep_role != self.vqe_role and getattr(self.vqe, "_engine", None) is not None:
+            self.vqe._engine.unload()
+            self.vqe._engine = None
+
     def _get_engine(self, role: str) -> BaseInferenceEngine:
+        if self.hardware_profile.get("inference", {}).get("sequential_offload", False):
+            self._unload_other_engines(keep_role=role)
         if role not in self._engines:
             self._engines[role] = EngineFactory.create(self.hardware_profile, role=role)
         return self._engines[role]
@@ -478,6 +489,8 @@ class ProposedSystemPipeline:
         vqe_res: VQEResult | None = None
         search_query = query_text
         if resolved_image is not None and self.use_vqe and (route_state != RouteState.TEXT_ONLY.value):
+            if self.mode == "live_engine" and self.hardware_profile.get("inference", {}).get("sequential_offload", False):
+                self._unload_other_engines(keep_role=self.vqe_role)
             with tracker.track_phase("vqe"):
                 vqe_res = self.vqe.extract(resolved_image, query_text)
                 search_query = vqe_res.enriched_query

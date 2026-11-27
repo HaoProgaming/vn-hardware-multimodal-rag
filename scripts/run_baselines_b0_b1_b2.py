@@ -82,18 +82,27 @@ def run_single_baseline(
     seed: int,
     use_rag: bool,
     git_commit: str,
+    show_progress: bool = False,
 ) -> dict[str, Any]:
     """Executes one baseline end-to-end and saves standardized experiment artifacts."""
     output_dir.mkdir(parents=True, exist_ok=True)
     predictions: list[dict[str, Any]] = []
+    total = len(records)
 
-    for rec in records:
+    for idx, rec in enumerate(records, start=1):
         # Strict isolation: pipelines receive ONLY User_Query_Text and Image_Path
         pred = pipeline.run_query(
             query_text=str(rec["User_Query_Text"]),
             image_path=rec.get("Image_Path"),
         )
         predictions.append(pred)
+        if show_progress:
+            lv = pred.get("latency_vram", {})
+            print(
+                f"  [{idx:02d}/{total}] {rec['Query_ID']} | route={pred.get('route_state') or 'BASE'} | "
+                f"t_total={lv.get('t_total_ms', 0.0):.1f} ms | peak_vram={lv.get('peak_vram_gb', 0.0):.3f} GB",
+                flush=True,
+            )
 
     summary_full = aggregate_benchmark_metrics(
         records=records,
