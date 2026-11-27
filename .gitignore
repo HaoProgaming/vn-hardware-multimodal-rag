@@ -30,14 +30,18 @@ checkpoints/
 .cache/
 huggingface_cache/
 
-# Local Vector DB & Heavy Data Artifacts (keep frozen checksums & sample files)
+# Local Vector DB & Heavy Data Artifacts (keep frozen checksums, official v1 corpus & chunks)
 data/qdrant_local/
 data/raw_specs/*
 !data/raw_specs/.gitkeep
 !data/raw_specs/sample_hardware_specs.json
+!data/raw_specs/hardware_specs_corpus.jsonl
+!data/raw_specs/corpus_manifest.json
 data/processed_chunks/*
 !data/processed_chunks/.gitkeep
 !data/processed_chunks/sample_chunks.jsonl
+!data/processed_chunks/hardware_chunks_v1.jsonl
+!data/processed_chunks/chunking_stats.json
 data/train_val_router/*
 !data/train_val_router/.gitkeep
 
