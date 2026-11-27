@@ -109,9 +109,12 @@
     .welcome p { color: var(--muted); font-size: 0.92rem; line-height: 1.58; max-width: 560px; margin: 0 auto 22px; }
     .starter-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px;
       text-align: left;
+    }
+    @media (max-width: 640px) {
+      .starter-grid { grid-template-columns: 1fr; }
     }
     .starter-btn {
       background: var(--surface-soft);
@@ -197,7 +200,10 @@
     }
     .md-body p { margin-bottom: 8px; }
     .md-body p:last-child { margin-bottom: 0; }
-    .md-body ul { margin: 6px 0 8px 18px; }
+    .md-body h3 { font-size: 0.98rem; font-weight: 700; margin: 10px 0 6px; color: #0f172a; }
+    .md-body h3:first-child { margin-top: 0; }
+    .md-body h4 { font-size: 0.92rem; font-weight: 700; margin: 8px 0 5px; color: #1e293b; }
+    .md-body ul, .md-body ol { margin: 6px 0 8px 20px; }
     .md-body li { margin-bottom: 4px; }
     .md-body code {
       background: var(--surface-soft);
@@ -207,9 +213,30 @@
       font-size: 0.84em;
       color: #0f172a;
     }
-    .md-body table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 0.84rem; }
-    .md-body th, .md-body td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
-    .md-body th { background: var(--surface-soft); font-weight: 600; }
+    .md-table-wrap { width: 100%; overflow-x: auto; margin: 8px 0 10px; border-radius: 10px; border: 1px solid var(--border); }
+    .md-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    .md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+    .md-table tr:last-child td { border-bottom: none; }
+    .md-table th { background: var(--surface-soft); font-weight: 600; color: #1e293b; white-space: nowrap; }
+    .md-table td:first-child { white-space: nowrap; }
+    .followup-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .followup-chip {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 0.78rem;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .followup-chip:hover { background: #dbeafe; border-color: #93c5fd; }
     .refs-line {
       margin-top: 10px;
       padding-top: 8px;
@@ -376,20 +403,24 @@
   <template id="welcomeTemplate">
     <div class="welcome" id="welcomeBox">
       <span class="welcome-badge">Cơ sở dữ liệu 2025–2026</span>
-      <h2>Bạn cần tra cứu thông số linh kiện nào hôm nay?</h2>
-      <p>Đặt câu hỏi trực tiếp bằng tiếng Việt hoặc gửi ảnh chụp tem nhãn sản phẩm để nhận thông số kỹ thuật chuẩn xác và kiểm tra tương thích lắp đặt.</p>
+      <h2>Bạn cần tư vấn phần cứng hay build PC nào hôm nay?</h2>
+      <p>Hỏi chi tiết các dòng sản phẩm, hướng dẫn build cấu hình tương thích 100%, so sánh thông số, hoặc gửi ảnh chụp tem nhãn linh kiện.</p>
       <div class="starter-grid">
-        <button type="button" class="starter-btn" onclick="useStarter('Card đồ họa ROG-OC-RTX5090-32GB tiêu thụ TDP bao nhiêu W và dài mấy mm?')">
-          <strong>Công suất &amp; Kích thước</strong>
-          Card RTX 5090 ROG tiêu thụ TDP bao nhiêu W và dài mấy mm?
+        <button type="button" class="starter-btn" onclick="useStarter('RTX 5090 có mấy loại và khác nhau thế nào?')">
+          <strong>Tổng hợp biến thể GPU</strong>
+          RTX 5090 có mấy loại và khác nhau thế nào?
         </button>
-        <button type="button" class="starter-btn" onclick="useStarter('Ryzen 9 9950X3D sử dụng socket gì và hỗ trợ chuẩn RAM nào?')">
-          <strong>Tương thích CPU &amp; RAM</strong>
-          Ryzen 9 9950X3D dùng socket gì và hỗ trợ chuẩn RAM nào?
+        <button type="button" class="starter-btn" onclick="useStarter('Hướng dẫn cách build một máy theo cấu hình với RTX 3060')">
+          <strong>Build PC Tương thích</strong>
+          Hướng dẫn cách build một máy theo cấu hình RTX 3060
         </button>
-        <button type="button" class="starter-btn" onclick="useStarter('Nguồn ASUS hoặc Seasonic ATX 3.1 công suất 1000W có chuẩn dây 12V-2x6 không?')">
-          <strong>Nguồn &amp; Đầu cấp điện</strong>
-          Nguồn ATX 3.1 công suất 1000W có đầu dây 12V-2x6 không?
+        <button type="button" class="starter-btn" onclick="useStarter('So sánh RTX 5090 và RTX 4090 chi tiết')">
+          <strong>So sánh Hiệu năng</strong>
+          So sánh RTX 5090 và RTX 4090 chi tiết
+        </button>
+        <button type="button" class="starter-btn" onclick="useStarter('Nguồn 850W có cân nổi RTX 5080 không?')">
+          <strong>Kiểm tra Tương thích</strong>
+          Nguồn 850W có cân nổi RTX 5080 không?
         </button>
       </div>
     </div>
@@ -403,7 +434,7 @@
     const queryInput = document.getElementById("queryInput");
     const imgInput = document.getElementById("imageInput");
     const dropCard = document.getElementById("dropCard");
-    const sessionId = "pub-" + Math.random().toString(36).slice(2, 10);
+    let sessionId = "pub-" + Math.random().toString(36).slice(2, 10);
 
     function escapeHtml(str) {
       return String(str ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
@@ -417,26 +448,61 @@
       const cleaned = escapeHtml(text).replace(/\s*\[[A-Z0-9][A-Z0-9_\-]{4,}\]/g, "");
       const lines = cleaned.split(/\r?\n/);
       let html = "";
-      let inList = false;
+      let listMode = null; // "ul" | "ol"
       const fmtInline = (s) => s
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(/`([^`]+)`/g, "<code>$1</code>");
+      const closeList = () => {
+        if (listMode) { html += `</${listMode}>`; listMode = null; }
+      };
 
-      for (const raw of lines) {
-        const line = raw.trim();
+      let idx = 0;
+      while (idx < lines.length) {
+        const line = lines[idx].trim();
         if (!line) {
-          if (inList) { html += "</ul>"; inList = false; }
+          closeList();
+          idx += 1;
           continue;
         }
-        if (line.startsWith("- ") || line.startsWith("* ")) {
-          if (!inList) { html += "<ul>"; inList = true; }
+
+        // Parse Markdown table block
+        if (line.startsWith("|") && idx + 1 < lines.length && /^\|\s*[-:]+/.test(lines[idx + 1].trim())) {
+          closeList();
+          const parseCells = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim());
+          const headers = parseCells(line);
+          idx += 2; // skip header & separator
+          let tbody = "";
+          while (idx < lines.length && lines[idx].trim().startsWith("|")) {
+            const cols = parseCells(lines[idx].trim());
+            tbody += "<tr>" + cols.map(c => `<td>${fmtInline(c)}</td>`).join("") + "</tr>";
+            idx += 1;
+          }
+          html += `<div class="md-table-wrap"><table class="md-table"><thead><tr>${headers.map(h => `<th>${fmtInline(h)}</th>`).join("")}</tr></thead><tbody>${tbody}</tbody></table></div>`;
+          continue;
+        }
+
+        if (line.startsWith("### ")) {
+          closeList();
+          html += `<h3>${fmtInline(line.slice(4))}</h3>`;
+        } else if (line.startsWith("#### ")) {
+          closeList();
+          html += `<h4>${fmtInline(line.slice(5))}</h4>`;
+        } else if (line.startsWith("## ")) {
+          closeList();
+          html += `<h3>${fmtInline(line.slice(3))}</h3>`;
+        } else if (/^\d+\.\s+/.test(line)) {
+          if (listMode !== "ol") { closeList(); html += "<ol>"; listMode = "ol"; }
+          html += `<li>${fmtInline(line.replace(/^\d+\.\s+/, ""))}</li>`;
+        } else if (line.startsWith("- ") || line.startsWith("* ")) {
+          if (listMode !== "ul") { closeList(); html += "<ul>"; listMode = "ul"; }
           html += `<li>${fmtInline(line.slice(2))}</li>`;
         } else {
-          if (inList) { html += "</ul>"; inList = false; }
+          closeList();
           html += `<p>${fmtInline(line)}</p>`;
         }
+        idx += 1;
       }
-      if (inList) html += "</ul>";
+      closeList();
       return `<div class="md-body">${html || `<p>${cleaned}</p>`}</div>`;
     }
 
@@ -496,6 +562,7 @@
 
     function resetChat() {
       clearImage();
+      sessionId = "pub-" + Math.random().toString(36).slice(2, 10);
       chatFeed.innerHTML = "";
       const tpl = document.getElementById("welcomeTemplate");
       chatFeed.appendChild(tpl.content.cloneNode(true));
@@ -617,6 +684,21 @@
           foot.appendChild(tm);
           foot.appendChild(cp);
           bCol.appendChild(bBubble);
+
+          const suggs = Array.isArray(data.suggestions) ? data.suggestions.filter(Boolean).slice(0, 3) : [];
+          if (suggs.length) {
+            const sRow = document.createElement("div");
+            sRow.className = "followup-row";
+            for (const q of suggs) {
+              const ch = document.createElement("button");
+              ch.type = "button";
+              ch.className = "followup-chip";
+              ch.textContent = q;
+              ch.onclick = () => useStarter(q);
+              sRow.appendChild(ch);
+            }
+            bCol.appendChild(sRow);
+          }
           bCol.appendChild(foot);
         }
         bRow.appendChild(bAv);

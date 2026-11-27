@@ -18,6 +18,7 @@ import tempfile
 import threading
 from typing import Any
 
+from src.app.smart_advisor import SmartHardwareAdvisor
 from src.app.stt_whisper import VietnameseHardwareSTT
 from src.inference.baseline_pipelines import (
     BaselineB0Pipeline,
@@ -139,6 +140,7 @@ class MultimodalAssistantService:
                 use_hf_retriever=self.use_hf_retriever,
             )
         }
+        self.advisor = SmartHardwareAdvisor(retriever=self.retriever)
 
     def _get_pipeline(self, variant: str) -> Any:
         key = variant.upper()
@@ -285,6 +287,7 @@ class MultimodalAssistantService:
             "query_text": full["query_text"],
             "answer": full["answer"],
             "citations": clean_citations,
+            "suggestions": full.get("suggestions", []),
             "timestamp_utc": full["timestamp_utc"],
         }
 
@@ -333,9 +336,40 @@ class MultimodalAssistantService:
                 img_path = tmp_img
 
             variant = system_variant.upper() if system_variant else "P"
+            suggestions: list[str] = []
             with self._lock:
                 pipe = self._get_pipeline(variant)
-                result = pipe.run_query(query_text=effective_query, image_path=img_path)
+                advisor_res: dict[str, Any] | None = None
+                if variant == "P" and img_path is None:
+                    llm_fn = None
+                    if self.mode == "live_engine":
+                        def _call_fast_llm(sys_p: str, usr_p: str, max_tok: int) -> str:
+                            return pipe._get_engine(pipe.fast_text_role).generate(
+                                system_prompt=sys_p,
+                                user_prompt=usr_p,
+                                image_path=None,
+                                max_new_tokens=max_tok,
+                                temperature=0.0,
+                            )
+                        llm_fn = _call_fast_llm
+                    advisor_res = self.advisor.try_handle(
+                        query_text=effective_query,
+                        session_id=session_id or "default",
+                        mode=self.mode,
+                        llm_callable=llm_fn,
+                    )
+
+                if advisor_res is not None:
+                    result = advisor_res
+                    suggestions = list(result.get("suggestions", []))
+                else:
+                    result = pipe.run_query(query_text=effective_query, image_path=img_path)
+                    if variant == "P" and img_path is None:
+                        suggestions = self.advisor.postprocess_standard_rag(
+                            effective_query,
+                            session_id or "default",
+                            result,
+                        )
 
             citations = [
                 {
@@ -364,6 +398,7 @@ class MultimodalAssistantService:
                 "enriched_query": result.get("enriched_query"),
                 "answer": result["answer"],
                 "citations": citations,
+                "suggestions": suggestions,
                 "stt": stt_info,
                 "latency_vram": result["latency_vram"],
                 "model_name": result.get("model_name"),

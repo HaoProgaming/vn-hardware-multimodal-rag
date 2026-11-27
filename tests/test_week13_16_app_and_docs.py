@@ -167,6 +167,7 @@ class TestDualWebHttpSmoke(unittest.TestCase):
             self.assertEqual(st, 200)
             chat_res = json.loads(body.decode("utf-8"))
             self.assertIn("575W", chat_res["answer"])
+            self.assertIsInstance(chat_res.get("suggestions"), list)
             self.assertNotIn("latency_vram", chat_res)
             self.assertNotIn("route_state", chat_res)
 
@@ -266,6 +267,55 @@ class TestDualWebHttpSmoke(unittest.TestCase):
             server.shutdown()
             server.server_close()
             service.close()
+
+
+class TestSmartHardwareAdvisor(unittest.TestCase):
+    def test_variants_pc_build_compat_followup_and_ood(self) -> None:
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None)
+        try:
+            # 1. Catalog aggregation: RTX 5090 & RTX 3060 (both 3060 Ti and 3060 12GB)
+            r5090 = svc.public_chat(query_text="5090 có mấy loại?", session_id="smart-test")
+            self.assertIn("10 mẫu", r5090["answer"])
+            self.assertIn("ASUS", r5090["answer"])
+            self.assertGreaterEqual(len(r5090.get("suggestions", [])), 1)
+
+            r3060 = svc.public_chat(query_text="có mấy loại 3060?", session_id="smart-test-2")
+            self.assertIn("20 mẫu", r3060["answer"])
+            self.assertIn("3060 Ti", r3060["answer"])
+            self.assertIn("3060 12GB", r3060["answer"])
+
+            # 2. General how-to build PC + full 8-component compatible table
+            rbuild_how = svc.public_chat(query_text="cách build một máy theo cấu hình")
+            self.assertIn("7 bước", rbuild_how["answer"])
+            self.assertIn("5/5 Đạt", rbuild_how["answer"])
+            for part_lbl in ("Vi xử lý (CPU)", "Bo mạch chủ", "Bộ nhớ (RAM)", "Nguồn (PSU)", "Vỏ máy (Case)"):
+                self.assertIn(part_lbl, rbuild_how["answer"])
+
+            # 3. High-end RTX 5090 PC build verifies high wattage PSU (>= 1000W)
+            rbuild_5090 = svc.public_chat(query_text="tư vấn build PC chơi game RTX 5090")
+            self.assertIn("RTX 5090", rbuild_5090["answer"])
+            self.assertIn("12V-2x6", rbuild_5090["answer"])
+
+            # 4. Comparison & PSU compatibility check
+            rcmp = svc.public_chat(query_text="So sánh RTX 5090 và RTX 4090")
+            self.assertIn("32GB", rcmp["answer"])
+            self.assertIn("24GB", rcmp["answer"])
+
+            rcompat = svc.public_chat(query_text="Nguồn 750W có cân nổi RTX 5080 không?")
+            self.assertIn("CHƯA ĐẠT KHUYẾN NGHỊ", rcompat["answer"])
+
+            # 5. Multi-turn follow-up memory ("build máy với con đó" after asking about 5090)
+            rfollow = svc.public_chat(query_text="build máy với con đó đi", session_id="smart-test")
+            self.assertIn("5090", rfollow["answer"])
+
+            # 6. Conceptual hardware QA & strict non-hardware OOD refusal
+            rconcept = svc.public_chat(query_text="PCIe 5.0 khác PCIe 4.0 thế nào?")
+            self.assertIn("PCIe 5.0", rconcept["answer"])
+
+            rood = svc.public_chat(query_text="Cách nấu phở bò ngon nhất?")
+            self.assertIn("chưa có thông tin chính xác", rood["answer"].lower())
+        finally:
+            svc.close()
 
 
 class TestPackagingAndThesisChapters(unittest.TestCase):
