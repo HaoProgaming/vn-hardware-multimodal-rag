@@ -111,11 +111,12 @@ class PersistentWinRTOCR:
     def close(self) -> None:
         """Terminates the underlying PowerShell OCR worker."""
         if self._proc is not None:
-            try:
-                if self._proc.stdin:
-                    self._proc.stdin.close()
-            except OSError:
-                pass
+            for stream in (self._proc.stdin, self._proc.stdout):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
             try:
                 self._proc.terminate()
                 self._proc.wait(timeout=3)

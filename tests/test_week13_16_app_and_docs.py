@@ -1,4 +1,4 @@
-"""Tests covering Weeks 13-16 deliverables (WP7.1 Web App, API, Standalone Server & Thesis Docs)."""
+"""Tests covering Weeks 13-16 deliverables (WP7.1 Dual-Web Auth App, Telemetry & Thesis Docs)."""
 
 from __future__ import annotations
 
@@ -7,14 +7,51 @@ import sys
 import threading
 import unittest
 from pathlib import Path
-from urllib import request
+from urllib import error, request
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.app.auth import AdminAuthManager  # noqa: E402
 from src.app.service import MultimodalAssistantService, TelemetryStore  # noqa: E402
 from src.app.standalone_server import create_standalone_server  # noqa: E402
+
+
+def _http_call(
+    url: str,
+    method: str = "GET",
+    json_body: dict | None = None,
+    cookie: str | None = None,
+) -> tuple[int, bytes, dict[str, str]]:
+    data = json.dumps(json_body).encode("utf-8") if json_body is not None else None
+    headers: dict[str, str] = {}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    if cookie:
+        headers["Cookie"] = cookie
+    req = request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with request.urlopen(req) as resp:
+            return resp.status, resp.read(), dict(resp.headers.items())
+    except error.HTTPError as exc:
+        return exc.code, exc.read(), dict(exc.headers.items())
+
+
+class TestAdminAuthManager(unittest.TestCase):
+    def test_login_verify_and_revoke(self) -> None:
+        auth = AdminAuthManager(username="admin", password="Secret@123", secret="fixed-secret")
+        self.assertTrue(auth.verify_credentials("admin", "Secret@123"))
+        self.assertFalse(auth.verify_credentials("admin", "wrong"))
+        self.assertFalse(auth.verify_credentials("other", "Secret@123"))
+
+        tok = auth.create_session_token("admin")
+        cookie_hdr = f"vnhw_admin_session={tok}"
+        self.assertTrue(auth.is_authenticated(cookie_hdr))
+        self.assertEqual(auth.get_authenticated_user(cookie_hdr), "admin")
+
+        auth.revoke_cookie(cookie_hdr)
+        self.assertFalse(auth.is_authenticated(cookie_hdr))
 
 
 class TestTelemetryAndService(unittest.TestCase):
@@ -23,13 +60,27 @@ class TestTelemetryAndService(unittest.TestCase):
         store.record(
             {
                 "route_state": "TEXT_ONLY",
-                "latency_vram": {"t_router_ms": 1.2, "t_vqe_ms": 0.0, "t_retrieval_ms": 6.4, "t_gen_ms": 0.1, "t_total_ms": 7.7, "peak_vram_gb": 0.0},
+                "latency_vram": {
+                    "t_router_ms": 1.2,
+                    "t_vqe_ms": 0.0,
+                    "t_retrieval_ms": 6.4,
+                    "t_gen_ms": 0.1,
+                    "t_total_ms": 7.7,
+                    "peak_vram_gb": 0.0,
+                },
             }
         )
         store.record(
             {
                 "route_state": "VISUAL_REQUIRED",
-                "latency_vram": {"t_router_ms": 2.4, "t_vqe_ms": 12.0, "t_retrieval_ms": 8.0, "t_gen_ms": 0.2, "t_total_ms": 22.6, "peak_vram_gb": 0.1},
+                "latency_vram": {
+                    "t_router_ms": 2.4,
+                    "t_vqe_ms": 12.0,
+                    "t_retrieval_ms": 8.0,
+                    "t_gen_ms": 0.2,
+                    "t_total_ms": 22.6,
+                    "peak_vram_gb": 0.1,
+                },
             }
         )
         s = store.summary()
@@ -45,10 +96,17 @@ class TestTelemetryAndService(unittest.TestCase):
             self.assertEqual(health["status"], "ok")
             self.assertGreaterEqual(health["indexed_chunks"], 1650)
 
-            res_txt = svc.chat(query_text="ROG-OC-RTX5090-32GB tiêu thụ TDP bao nhiêu W?", system_variant="P")
+            res_txt = svc.chat(
+                query_text="ROG-OC-RTX5090-32GB tiêu thụ TDP bao nhiêu W?",
+                system_variant="P",
+            )
             self.assertEqual(res_txt["route_state"], "TEXT_ONLY")
             self.assertIn("575W", res_txt["answer"])
             self.assertGreaterEqual(len(res_txt["citations"]), 1)
+
+            pub_res = svc.public_chat(query_text="ROG-OC-RTX5090-32GB tiêu thụ TDP bao nhiêu W?")
+            self.assertNotIn("latency_vram", pub_res)
+            self.assertNotIn("route_state", pub_res)
 
             img_path = PROJECT_ROOT / "data/train_val_router/images/vis_sharp_015.png"
             res_vis = svc.chat(
@@ -58,45 +116,129 @@ class TestTelemetryAndService(unittest.TestCase):
                 system_variant="P",
             )
             self.assertEqual(res_vis["route_state"], "VISUAL_REQUIRED")
-            self.assertEqual(svc.telemetry()["total_requests"], 2)
+            self.assertEqual(svc.telemetry()["total_requests"], 3)
         finally:
             svc.close()
 
 
-class TestStandaloneHttpSmoke(unittest.TestCase):
-    def test_http_endpoints_end_to_end(self) -> None:
-        server, service = create_standalone_server(host="127.0.0.1", port=0, mode="local_verify")
+class TestDualWebHttpSmoke(unittest.TestCase):
+    def test_public_chatbot_and_protected_admin_portal_end_to_end(self) -> None:
+        server, service, _auth = create_standalone_server(
+            host="127.0.0.1",
+            port=0,
+            mode="local_verify",
+            portal="all",
+            admin_username="admin",
+            admin_password="TestPass@2026",
+        )
         port = server.server_address[1]
+        base = f"http://127.0.0.1:{port}"
         th = threading.Thread(target=server.serve_forever, daemon=True)
         th.start()
         try:
-            with request.urlopen(f"http://127.0.0.1:{port}/") as resp:
-                self.assertEqual(resp.status, 200)
-                html = resp.read().decode("utf-8")
-                self.assertIn("VN Hardware Multimodal RAG", html)
+            # 1. Web 1 Public UI has Q&A only (no telemetry/peak VRAM technical dashboard clutter)
+            st, body, _ = _http_call(f"{base}/")
+            self.assertEqual(st, 200)
+            pub_html = body.decode("utf-8")
+            self.assertIn("Trợ lý Kỹ thuật Phần cứng AI", pub_html)
+            self.assertNotIn("Telemetry Dashboard", pub_html)
+            self.assertNotIn("Peak VRAM", pub_html)
 
-            with request.urlopen(f"http://127.0.0.1:{port}/api/v1/health") as resp:
-                h = json.loads(resp.read().decode("utf-8"))
-                self.assertEqual(h["status"], "ok")
+            # 2. Public health & clean chat do not leak internal telemetry
+            st, body, _ = _http_call(f"{base}/api/v1/health")
+            self.assertEqual(st, 200)
+            self.assertEqual(json.loads(body.decode("utf-8")), {"status": "ok"})
 
-            req_body = json.dumps(
-                {"query_text": "ROG-OC-RTX5090-32GB công suất bao nhiêu W?", "system_variant": "P"}
-            ).encode("utf-8")
-            req = request.Request(
-                f"http://127.0.0.1:{port}/api/v1/chat",
-                data=req_body,
-                headers={"Content-Type": "application/json"},
+            st, body, _ = _http_call(
+                f"{base}/api/v1/chat",
                 method="POST",
+                json_body={"query_text": "ROG-OC-RTX5090-32GB công suất bao nhiêu W?"},
             )
-            with request.urlopen(req) as resp:
-                self.assertEqual(resp.status, 200)
-                chat_res = json.loads(resp.read().decode("utf-8"))
-                self.assertEqual(chat_res["route_state"], "TEXT_ONLY")
-                self.assertIn("575W", chat_res["answer"])
+            self.assertEqual(st, 200)
+            chat_res = json.loads(body.decode("utf-8"))
+            self.assertIn("575W", chat_res["answer"])
+            self.assertNotIn("latency_vram", chat_res)
+            self.assertNotIn("route_state", chat_res)
 
-            with request.urlopen(f"http://127.0.0.1:{port}/api/v1/telemetry") as resp:
-                tel = json.loads(resp.read().decode("utf-8"))
-                self.assertGreaterEqual(tel["total_requests"], 1)
+            # 3. Web 2 Admin protected routes MUST reject unauthenticated requests with 401
+            for protected_url in (
+                f"{base}/api/v1/admin/overview",
+                f"{base}/api/v1/telemetry",
+                f"{base}/api/v1/admin/figures/fig1_retrieval_validation.png",
+            ):
+                st, _, _ = _http_call(protected_url)
+                self.assertEqual(st, 401, f"Expected 401 for unauthenticated {protected_url}")
+
+            st, _, _ = _http_call(
+                f"{base}/api/v1/admin/playground",
+                method="POST",
+                json_body={"query_text": "test", "system_variant": "P"},
+            )
+            self.assertEqual(st, 401)
+
+            # 4. Login gate rejects bad credentials and issues cookie on valid credentials
+            st, _, _ = _http_call(
+                f"{base}/api/v1/admin/login",
+                method="POST",
+                json_body={"username": "admin", "password": "wrong-password"},
+            )
+            self.assertEqual(st, 401)
+
+            st, body, hdrs = _http_call(
+                f"{base}/api/v1/admin/login",
+                method="POST",
+                json_body={"username": "admin", "password": "TestPass@2026"},
+            )
+            self.assertEqual(st, 200)
+            self.assertTrue(json.loads(body.decode("utf-8"))["authenticated"])
+            set_cookie = hdrs.get("Set-Cookie", "")
+            self.assertIn("vnhw_admin_session=", set_cookie)
+            session_cookie = set_cookie.split(";", 1)[0]
+
+            # 5. Authenticated requests succeed
+            st, body, _ = _http_call(f"{base}/admin")
+            self.assertEqual(st, 200)
+            self.assertIn("Telemetry &amp; Data Visualization", body.decode("utf-8"))
+
+            st, body, _ = _http_call(f"{base}/api/v1/admin/overview", cookie=session_cookie)
+            self.assertEqual(st, 200)
+            ov = json.loads(body.decode("utf-8"))
+            self.assertEqual(ov["corpus_manifest"]["total_documents"], 1650)
+            self.assertTrue(ov["frozen_test_integrity"]["sha256_verified"])
+
+            st, body, _ = _http_call(f"{base}/api/v1/telemetry", cookie=session_cookie)
+            self.assertEqual(st, 200)
+            self.assertGreaterEqual(json.loads(body.decode("utf-8"))["total_requests"], 1)
+
+            st, body, _ = _http_call(
+                f"{base}/api/v1/admin/figures/fig1_retrieval_validation.png",
+                cookie=session_cookie,
+            )
+            self.assertEqual(st, 200)
+            self.assertTrue(body.startswith(b"\x89PNG"))
+
+            st, _, _ = _http_call(
+                f"{base}/api/v1/admin/figures/not_allowed.png",
+                cookie=session_cookie,
+            )
+            self.assertEqual(st, 404)
+
+            st, body, _ = _http_call(
+                f"{base}/api/v1/admin/playground",
+                method="POST",
+                json_body={"query_text": "ROG-OC-RTX5090-32GB công suất bao nhiêu W?", "system_variant": "P"},
+                cookie=session_cookie,
+            )
+            self.assertEqual(st, 200)
+            pg = json.loads(body.decode("utf-8"))
+            self.assertEqual(pg["route_state"], "TEXT_ONLY")
+            self.assertIn("latency_vram", pg)
+
+            # 6. Logout revokes session
+            st, _, _ = _http_call(f"{base}/api/v1/admin/logout", method="POST", cookie=session_cookie)
+            self.assertEqual(st, 200)
+            st, _, _ = _http_call(f"{base}/api/v1/admin/overview", cookie=session_cookie)
+            self.assertEqual(st, 401)
         finally:
             server.shutdown()
             server.server_close()

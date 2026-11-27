@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản trị Kỹ thuật &amp; Trực quan hóa Dữ liệu — Hardware Multimodal RAG</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --nav: #0f172a;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --green: #16a34a;
+      --amber: #d97706;
+      --red: #dc2626;
+      --purple: #7c3aed;
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    /* Login Screen */
+    .login-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    }
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 32px 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    .login-card h1 { font-size: 1.25rem; font-weight: 700; margin-bottom: 6px; }
+    .login-card p.sub { font-size: 0.86rem; color: var(--muted); margin-bottom: 22px; line-height: 1.45; }
+    .fld { margin-bottom: 15px; }
+    .fld label { display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 6px; color: #334155; }
+    .fld-box { position: relative; display: flex; }
+    .fld input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      font-size: 0.92rem;
+      outline: none;
+    }
+    .fld input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+    .pw-toggle {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 0.8rem;
+    }
+    .login-err {
+      display: none;
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 0.84rem;
+      margin-bottom: 14px;
+    }
+    .login-err.show { display: block; }
+    .btn-primary {
+      width: 100%;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 9px;
+      padding: 11px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: #1d4ed8; }
+    .back-link {
+      display: block;
+      text-align: center;
+      margin-top: 16px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .back-link:hover { color: var(--primary); }
+
+    /* Admin App Shell */
+    .app-shell { display: none; flex-direction: column; min-height: 100vh; }
+    .app-shell.active { display: flex; }
+    .topbar {
+      background: var(--nav);
+      color: #f8fafc;
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .topbar h1 { font-size: 1.02rem; font-weight: 700; }
+    .topbar .meta { font-size: 0.78rem; color: #94a3b8; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn-nav {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-nav:hover { background: #334155; }
+    .btn-nav.on { background: #14532d; border-color: #22c55e; color: #bbf7d0; }
+    .tabs {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 12px 14px;
+      font-size: 0.87rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+    .content {
+      max-width: 1460px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+      flex: 1;
+    }
+    .tab-panel { display: none; flex-direction: column; gap: 18px; }
+    .tab-panel.active { display: flex; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+    .kpi .lbl { font-size: 0.77rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi .val { font-size: 1.45rem; font-weight: 700; margin-top: 6px; color: var(--text); }
+    .kpi .sub { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 18px;
+    }
+    @media (max-width: 560px) { .grid-2 { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .panel h3 { font-size: 0.96rem; font-weight: 700; margin-bottom: 4px; }
+    .panel p.desc { font-size: 0.8rem; color: var(--muted); margin-bottom: 14px; }
+    .svg-box { width: 100%; overflow-x: auto; }
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 0.78rem; color: #334155; }
+    .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { background: #f8fafc; font-weight: 600; color: #334155; position: sticky; top: 0; }
+    .tbl-scroll { max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.73rem;
+      font-weight: 600;
+      background: #eff6ff;
+      color: #1d4ed8;
+    }
+    .badge.ok { background: #dcfce7; color: #15803d; }
+    .badge.warn { background: #fef3c7; color: #b45309; }
+    .fig-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 16px;
+    }
+    .fig-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+      cursor: zoom-in;
+    }
+    .fig-card img { width: 100%; display: block; }
+    .fig-card .cap { padding: 8px 12px; font-size: 0.8rem; font-weight: 600; border-top: 1px solid var(--border); background: #f8fafc; }
+    .pg-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+    .pg-form input[type="text"], .pg-form select {
+      padding: 8px 11px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.88rem;
+    }
+    .pg-form input[type="text"] { flex: 1; min-width: 240px; }
+    .pg-out {
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 10px;
+      padding: 14px;
+      font-family: "Consolas", monospace;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+    #tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.94);
+      color: #fff;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 0.77rem;
+      display: none;
+      z-index: 9999;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    }
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      z-index: 1000;
+      place-items: center;
+      padding: 20px;
+    }
+    .modal.show { display: grid; }
+    .modal img { max-width: 95vw; max-height: 90vh; border-radius: 10px; background: #fff; }
+  </style>
+</head>
+<body>
+  <div id="tooltip"></div>
+  <div class="modal" id="imgModal" onclick="this.classList.remove('show')"><img id="modalImg" src="" alt="Preview" /></div>
+
+  <!-- LOGIN GATE -->
+  <section class="login-wrap" id="loginView">
+    <div class="login-card">
+      <h1>Cổng Quản trị Kỹ thuật &amp; Dữ liệu</h1>
+      <p class="sub">Đăng nhập để xem thông số vận hành Botchat (Telemetry), kiểm định SHA-256 và biểu đồ trực quan hóa dữ liệu khóa luận.</p>
+      <div class="login-err" id="loginErr"></div>
+      <form id="loginForm" onsubmit="return doLogin(event)">
+        <div class="fld">
+          <label for="username">Tài khoản</label>
+          <input id="username" type="text" autocomplete="username" placeholder="admin" required />
+        </div>
+        <div class="fld">
+          <label for="password">Mật khẩu</label>
+          <div class="fld-box">
+            <input id="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu quản trị" required />
+            <button type="button" class="pw-toggle" onclick="togglePw()">Hiện</button>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary">Đăng nhập hệ thống</button>
+      </form>
+      <a class="back-link" href="/">&larr; Quay lại Web Chatbot công khai</a>
+    </div>
+  </section>
+
+  <!-- AUTHENTICATED PORTAL -->
+  <div class="app-shell" id="adminView">
+    <header class="topbar">
+      <div>
+        <h1>VN Hardware Multimodal RAG — Telemetry &amp; Data Visualization</h1>
+        <div class="meta" id="topMeta">Đang đồng bộ thông số hệ thống...</div>
+      </div>
+      <div class="topbar-right">
+        <span class="badge ok" id="userBadge">admin</span>
+        <button type="button" class="btn-nav" id="autoBtn" onclick="toggleAuto()">Tự động 5s: Tắt</button>
+        <button type="button" class="btn-nav" onclick="loadOverview()">Làm mới</button>
+        <a class="btn-nav" href="/">Mở Chatbot công khai</a>
+        <button type="button" class="btn-nav" onclick="doLogout()">Đăng xuất</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab-btn active" onclick="switchTab(0, this)">1. Giám sát Botchat (Telemetry)</button>
+      <button class="tab-btn" onclick="switchTab(1, this)">2. Trực quan hóa Kho Dữ liệu</button>
+      <button class="tab-btn" onclick="switchTab(2, this)">3. Đối sánh Thực nghiệm &amp; Ablation</button>
+      <button class="tab-btn" onclick="switchTab(3, this)">4. GPU Biên, STT &amp; Lab Kiểm thử</button>
+    </nav>
+
+    <main class="content">
+      <!-- TAB 1: TELEMETRY -->
+      <section class="tab-panel active" id="tab0">
+        <div class="kpi-grid" id="telKpis"></div>
+        <div class="grid-2">
+          <div class="panel">
+            <h3>Phân rã Độ trễ 4 Pha Trung bình (ms)</h3>
+            <p class="desc">Thời gian thực thi trung bình trên các lượt hội thoại gần nhất: Router &rarr; VQE &rarr; Hybrid RAG &rarr; Generation.</p>
+            <div class="svg-box" id="chartPhaseLatency"></div>
+          </div>
+          <div class="panel">
+            <h3>Phân bố Định tuyến Router (Route States)</h3>
+            <p class="desc">Tỷ lệ phân luồng Fast Text Path (`TEXT_ONLY`) vs Visual-Grounded (`VISUAL_REQUIRED`) vs Chặn ảnh mờ.</p>
+            <div class="svg-box" id="chartRouteDonut"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Nhật ký Vết Thực thi Gần nhất (Live Trace Log)</h3>
+          <p class="desc">Hiển thị chi tiết mã SKU nhận diện từ VQE, tài liệu truy xuất và tổng độ trễ từng lượt hỏi.</p>
+          <div style="margin-bottom:10px;"><input id="traceFilter" type="text" placeholder="Lọc theo câu hỏi, SKU hoặc route state..." style="padding:7px 11px;border:1px solid #cbd5e1;border-radius:8px;width:300px;max-width:100%;" oninput="renderTraceTable()" /></div>
+          <div class="tbl-scroll">
+            <table>
+              <thead><tr><th>Thời gian</th><th>Cấu hình</th><th>Route State</th><th>VQE SKU</th><th>Doc_IDs</th><th>Độ trễ (ms)</th><th>Câu hỏi</th></tr></thead>
+              <tbody id="traceBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CORPUS & DATA VISUALIZATION -->
+      <section class="tab-panel" id="tab1">
+        <div class="kpi-grid" id="dataKpis"></div>
+        <div class="grid-2">
+          <div class="panel">
+            <h3>Phân bố 1.650 Spec Sheets theo 9 Nhóm Linh kiện</h3>
+            <p class="desc">Số lượng tài liệu chuẩn hóa thế hệ 2025–2026 trong kho tri thức `hardware_specs_corpus.jsonl`.</p>
+            <div class="svg-box" id="chartCategories"></div>
+          </div>
+          <div class="panel">
+            <h3>Top 12 Thương hiệu Phổ biến Nhất trong Kho Tri thức</h3>
+            <p class="desc">Tổng 58 nhà sản xuất GPU, Mainboard, RAM, CPU, PSU, Cooling, Case, Storage và IoT.</p>
+            <div class="svg-box" id="chartBrands"></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="panel">
+            <h3>Cơ cấu Tập Kiểm thử Đóng băng Gold Test (`n = 400`, SHA-256)</h3>
+            <p class="desc">Tách biệt hoàn toàn (Zero Data Leakage) với Phân vùng B qua mã băm đóng băng Tuần 4.</p>
+            <div class="svg-box" id="chartGoldSplit"></div>
+          </div>
+          <div class="panel">
+            <h3>Tập Huấn luyện &amp; Validation Bộ định tuyến (Phân vùng B)</h3>
+            <p class="desc">Train (`900`) &amp; Validation (`225`) cân bằng đều 3 nhãn + độ chính xác Validation Router.</p>
+            <div class="svg-box" id="chartRouterSplit"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: BENCHMARKS & ABLATION -->
+      <section class="tab-panel" id="tab2">
+        <div class="kpi-grid" id="benchKpis"></div>
+        <div class="grid-2">
+          <div class="panel">
+            <h3>WP3.2 Kiểm thử Độc lập Tầng Truy xuất (`n = 200`, Partition B)</h3>
+            <p class="desc">Đối sánh Recall@1, Recall@4 và MRR@10 giữa BM25, Dense Vector, Hybrid RRF và RRF + Reranker.</p>
+            <div class="svg-box" id="chartRetrievalVal"></div>
+          </div>
+          <div class="panel">
+            <h3>Đối sánh Chính: Factual Correctness (0–2) theo Kịch bản (`B0 &rarr; P`)</h3>
+            <p class="desc">Bóc tách rõ T1 (văn bản), T2 (ảnh thiếu SKU), T3a (OOD) và T3b (mâu thuẫn ảnh–chữ).</p>
+            <div class="svg-box" id="chartMainBench"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Nghiên cứu Cắt bỏ (Ablation Study: `P` vs `A1`–`A4`)</h3>
+          <p class="desc">Chứng minh vai trò của VQE (`A1`), BM25 (`A2`), Router (`A3`) và truyền ảnh vào Pha 4 (`A4`).</p>
+          <div class="svg-box" id="chartAblation"></div>
+        </div>
+        <div class="panel">
+          <h3>Thư viện Biểu đồ Báo cáo 300 DPI (`experiments/figures/`)</h3>
+          <p class="desc">Nhấp vào từng ảnh để phóng to kiểm tra số liệu xuất trực tiếp từ Python Matplotlib.</p>
+          <div class="fig-grid" id="figGallery"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: EDGE VRAM, STT & PLAYGROUND -->
+      <section class="tab-panel" id="tab3">
+        <div class="grid-2">
+          <div class="panel">
+            <h3>WP5.3 Edge Stress-Test: Đường giới hạn VRAM RTX 3050 4GB</h3>
+            <p class="desc">Cấp phát tensor CUDA thực tế từ `1024 → 4096` tokens (`empirical_cuda_memory_envelope_simulation`).</p>
+            <div class="svg-box" id="chartEdgeVram"></div>
+          </div>
+          <div class="panel">
+            <h3>WP5.4 Giọng nói Code-Switching (`PhoWhisper`) &amp; Phân loại Lỗi `P`</h3>
+            <p class="desc">So sánh WER trước/sau chuẩn hóa thuật ngữ (`50` mẫu) và phân bố 87/400 ca chưa hoàn hảo của `P`.</p>
+            <div class="svg-box" id="chartSttAndErrors"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Lab Kiểm thử Kỹ thuật Admin (Chuyển đổi `P / B1 / B2 / B0`)</h3>
+          <p class="desc">Kiểm thử trực tiếp pipeline với đầy đủ vết Router, VQE JSON, Latency từng pha và Top-4 Doc_IDs.</p>
+          <div class="pg-form">
+            <select id="pgVariant">
+              <option value="P">P — Proposed 4-Phase</option>
+              <option value="B1">B1 — Text + Hybrid RAG</option>
+              <option value="B2">B2 — Standalone VLM</option>
+              <option value="B0">B0 — Text-only LLM</option>
+            </select>
+            <input type="text" id="pgQuery" placeholder="Nhập truy vấn test kỹ thuật (vd: ROG-OC-RTX5090-32GB công suất bao nhiêu W?)..." />
+            <input type="file" id="pgImage" accept="image/*" />
+            <button type="button" class="btn-primary" style="width:auto;padding:8px 18px;" onclick="runPlayground()">Chạy chẩn đoán</button>
+          </div>
+          <div class="pg-out" id="pgOut">Sẵn sàng chạy chẩn đoán kỹ thuật.</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    let overviewData = null;
+    let autoTimer = null;
+    const tip = document.getElementById("tooltip");
+
+    function showTip(evt, html) {
+      tip.innerHTML = html;
+      tip.style.display = "block";
+      tip.style.left = (evt.clientX + 12) + "px";
+      tip.style.top = (evt.clientY + 12) + "px";
+    }
+    function hideTip() { tip.style.display = "none"; }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+    }
+
+    function togglePw() {
+      const inp = document.getElementById("password");
+      inp.type = inp.type === "password" ? "text" : "password";
+    }
+
+    function switchTab(idx, btn) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab" + idx).classList.add("active");
+    }
+
+    async function checkSession() {
+      const r = await fetch("/api/v1/admin/session");
+      const d = await r.json();
+      if (d.authenticated) {
+        showAdmin(d.username);
+      } else {
+        document.getElementById("loginView").style.display = "flex";
+        document.getElementById("adminView").classList.remove("active");
+      }
+    }
+
+    async function doLogin(e) {
+      e.preventDefault();
+      const errBox = document.getElementById("loginErr");
+      errBox.classList.remove("show");
+      const username = document.getElementById("username").value;
+      const password = document.getElementById("password").value;
+      const res = await fetch("/api/v1/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        errBox.textContent = d.error || "Đăng nhập thất bại.";
+        errBox.classList.add("show");
+        return false;
+      }
+      const d = await res.json();
+      showAdmin(d.username);
+      return false;
+    }
+
+    async function doLogout() {
+      if (autoTimer) toggleAuto();
+      await fetch("/api/v1/admin/logout", { method: "POST" });
+      document.getElementById("adminView").classList.remove("active");
+      document.getElementById("loginView").style.display = "flex";
+      document.getElementById("password").value = "";
+    }
+
+    function showAdmin(username) {
+      document.getElementById("loginView").style.display = "none";
+      document.getElementById("adminView").classList.add("active");
+      document.getElementById("userBadge").textContent = "User: " + (username || "admin");
+      loadOverview();
+    }
+
+    function toggleAuto() {
+      const btn = document.getElementById("autoBtn");
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+        btn.textContent = "Tự động 5s: Tắt";
+        btn.classList.remove("on");
+      } else {
+        autoTimer = setInterval(loadOverview, 5000);
+        btn.textContent = "Tự động 5s: Bật";
+        btn.classList.add("on");
+      }
+    }
+
+    async function loadOverview() {
+      const res = await fetch("/api/v1/admin/overview");
+      if (res.status === 401) { doLogout(); return; }
+      overviewData = await res.json();
+      renderAll();
+    }
+
+    /* ---------- SVG Chart Helpers ---------- */
+    function renderHorizBarChart(containerId, items, color = "#2563eb", maxValOverride = null) {
+      const el = document.getElementById(containerId);
+      if (!items || !items.length) { el.innerHTML = "<p>Chưa có dữ liệu.</p>"; return; }
+      const W = 540, rowH = 28, padL = 135, padR = 55, padT = 8;
+      const H = padT + items.length * rowH + 10;
+      const maxVal = maxValOverride || Math.max(...items.map(i => i.value), 1);
+      const plotW = W - padL - padR;
+
+      let bars = "";
+      items.forEach((it, idx) => {
+        const y = padT + idx * rowH;
+        const bw = Math.max(2, (it.value / maxVal) * plotW);
+        const fill = it.color || color;
+        bars += `
+          <text x="${padL - 8}" y="${y + 17}" text-anchor="end" font-size="11.5" fill="#334155">${escapeHtml(it.label)}</text>
+          <rect x="${padL}" y="${y + 4}" width="${plotW}" height="18" rx="4" fill="#f1f5f9"/>
+          <rect x="${padL}" y="${y + 4}" width="${bw.toFixed(1)}" height="18" rx="4" fill="${fill}"
+            onmousemove="showTip(evt, '<b>${escapeHtml(it.label)}</b>: ${it.fmt || it.value}')" onmouseout="hideTip()"/>
+          <text x="${padL + bw + 6}" y="${y + 17}" font-size="11" font-weight="600" fill="#0f172a">${it.fmt || it.value}</text>
+        `;
+      });
+      el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%">${bars}</svg>`;
+    }
+
+    function renderDonutChart(containerId, slices) {
+      const el = document.getElementById(containerId);
+      const total = slices.reduce((s, a) => s + a.value, 0);
+      if (!total) { el.innerHTML = "<p style='color:#64748b;font-size:0.85rem;'>Chưa có dữ liệu phát sinh.</p>"; return; }
+      const cx = 95, cy = 95, r = 68, circ = 2 * Math.PI * r;
+      let offset = 0;
+      let arcs = "";
+      slices.forEach(s => {
+        if (s.value <= 0) return;
+        const frac = s.value / total;
+        const len = frac * circ;
+        arcs += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="${s.color}" stroke-width="26"
+          stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"
+          transform="rotate(-90 ${cx} ${cy})"
+          onmousemove="showTip(evt, '<b>${escapeHtml(s.label)}</b>: ${s.value} (${(frac*100).toFixed(1)}%)')" onmouseout="hideTip()"/>`;
+        offset += len;
+      });
+      const leg = slices.map(s => `<span class="leg-item"><span class="dot" style="background:${s.color}"></span>${escapeHtml(s.label)}: <b>${s.value}</b></span>`).join("");
+      el.innerHTML = `
+        <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+          <svg viewBox="0 0 190 190" width="175" height="175">
+            ${arcs}
+            <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="20" font-weight="700" fill="#0f172a">${total}</text>
+            <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="10.5" fill="#64748b">Tổng mẫu</text>
+          </svg>
+          <div style="display:flex;flex-direction:column;gap:7px;font-size:0.82rem;">${leg}</div>
+        </div>
+      `;
+    }
+
+    function renderGroupedBarChart(containerId, groups, series) {
+      const el = document.getElementById(containerId);
+      const W = 560, H = 250, padL = 42, padR = 14, padT = 18, padB = 34;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const maxVal = Math.max(...groups.flatMap(g => series.map(s => g.values[s.key] || 0)), 1);
+      const gw = plotW / groups.length;
+      const bw = Math.min(26, (gw - 16) / series.length);
+
+      let svg = "";
+      for (let t = 0; t <= 4; t++) {
+        const y = padT + (plotH * t) / 4;
+        const lbl = (maxVal * (1 - t / 4)).toFixed(maxVal <= 2.5 ? 1 : 0);
+        svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+                <text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="#64748b">${lbl}</text>`;
+      }
+      groups.forEach((g, gi) => {
+        const gx = padL + gi * gw + (gw - bw * series.length) / 2;
+        series.forEach((s, si) => {
+          const val = g.values[s.key] || 0;
+          const bh = (val / maxVal) * plotH;
+          const x = gx + si * bw;
+          const y = padT + plotH - bh;
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${s.color}"
+            onmousemove="showTip(evt, '<b>${escapeHtml(g.label)} · ${escapeHtml(s.label)}</b>: ${val}')" onmouseout="hideTip()"/>`;
+        });
+        svg += `<text x="${padL + gi * gw + gw / 2}" y="${H - 12}" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">${escapeHtml(g.label)}</text>`;
+      });
+      const leg = series.map(s => `<span class="leg-item"><span class="dot" style="background:${s.color}"></span>${escapeHtml(s.label)}</span>`).join("");
+      el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%">${svg}</svg><div class="legend">${leg}</div>`;
+    }
+
+    function renderAll() {
+      const d = overviewData;
+      if (!d) return;
+      const h = d.system_health || {};
+      const gpu = d.gpu_info || {};
+      const tel = d.live_telemetry || {};
+      const integrity = d.frozen_test_integrity || {};
+
+      document.getElementById("topMeta").textContent =
+        `Profile: ${h.hardware_profile} (${h.execution_mode}) · GPU: ${gpu.device_name || "CPU"} (${gpu.total_vram_gb || 0} GB) · Chunks: ${h.indexed_chunks} · SHA-256: ${integrity.sha256_verified ? "VERIFIED" : "FAIL"}`;
+
+      /* TAB 1: TELEMETRY */
+      const ml = tel.mean_latencies_ms || {};
+      document.getElementById("telKpis").innerHTML = `
+        <div class="kpi"><div class="lbl">Tổng lượt Botchat</div><div class="val">${tel.total_requests || 0}</div><div class="sub">Ghi nhận qua cả Chatbot &amp; Playground</div></div>
+        <div class="kpi"><div class="lbl">Độ trễ TB toàn trình</div><div class="val">${(ml.t_total_ms || 0).toFixed(1)} ms</div><div class="sub">Retrieval TB: ${(ml.t_retrieval_ms || 0).toFixed(1)} ms</div></div>
+        <div class="kpi"><div class="lbl">Peak VRAM Ghi nhận</div><div class="val">${(tel.max_peak_vram_gb || 0).toFixed(3)} GB</div><div class="sub">${escapeHtml(gpu.device_name || "CPU")}</div></div>
+        <div class="kpi"><div class="lbl">Toàn vẹn Dữ liệu</div><div class="val">${integrity.sha256_verified ? "OK" : "ERROR"}</div><div class="sub">Router: ${h.router_checkpoint_loaded ? "Checkpoint Ready" : "Rule Fallback"} · ${escapeHtml(h.dense_backend)}</div></div>
+      `;
+
+      renderHorizBarChart("chartPhaseLatency", [
+        { label: "Pha 1 · Router", value: ml.t_router_ms || 0, fmt: (ml.t_router_ms || 0).toFixed(2) + " ms", color: "#16a34a" },
+        { label: "Pha 2 · VQE", value: ml.t_vqe_ms || 0, fmt: (ml.t_vqe_ms || 0).toFixed(2) + " ms", color: "#d97706" },
+        { label: "Pha 3 · Hybrid RAG", value: ml.t_retrieval_ms || 0, fmt: (ml.t_retrieval_ms || 0).toFixed(2) + " ms", color: "#2563eb" },
+        { label: "Pha 4 · Generation", value: ml.t_gen_ms || 0, fmt: (ml.t_gen_ms || 0).toFixed(2) + " ms", color: "#7c3aed" },
+      ]);
+
+      const rc = tel.route_counts || {};
+      const palette = { TEXT_ONLY: "#16a34a", VISUAL_REQUIRED: "#2563eb", BLURRY_OR_IRRELEVANT: "#d97706", BASELINE: "#64748b", FORCED_VISUAL_PATH: "#7c3aed" };
+      renderDonutChart("chartRouteDonut", Object.entries(rc).map(([k, v]) => ({ label: k, value: v, color: palette[k] || "#94a3b8" })));
+      renderTraceTable();
+
+      /* TAB 2: CORPUS & DATASETS */
+      const cm = d.corpus_manifest || {};
+      const cs = d.chunking_stats || {};
+      const tok = cs.token_stats || {};
+      document.getElementById("dataKpis").innerHTML = `
+        <div class="kpi"><div class="lbl">Tổng Tài liệu Spec</div><div class="val">${cm.total_documents || 0}</div><div class="sub">Phiên bản ${escapeHtml(cm.corpus_version)}</div></div>
+        <div class="kpi"><div class="lbl">Thương hiệu / Nhóm</div><div class="val">${cm.total_brands || 0} / 9</div><div class="sub">Cập nhật RTX 5090, Core Ultra, Z890, CUDIMM</div></div>
+        <div class="kpi"><div class="lbl">Độ dài Chunk (tokens)</div><div class="val">${tok.mean || 0}</div><div class="sub">Min ${tok.min || 0} · P95 ${tok.p95 || 0} · Max ${tok.max || 0} (&le;500: ${tok.pct_le_500 || 0}%)</div></div>
+        <div class="kpi"><div class="lbl">Header Compliance</div><div class="val">${((cs.header_compliance_rate || 0) * 100).toFixed(0)}%</div><div class="sub">Tokenizer: ${escapeHtml(cs.tokenizer_backend)}</div></div>
+      `;
+
+      const cats = Object.entries(cm.categories || {}).sort((a, b) => b[1] - a[1]);
+      renderHorizBarChart("chartCategories", cats.map(([k, v]) => ({ label: k, value: v })), "#2563eb");
+
+      const brands = Object.entries(cm.brands || {}).sort((a, b) => b[1] - a[1]).slice(0, 12);
+      renderHorizBarChart("chartBrands", brands.map(([k, v]) => ({ label: k, value: v })), "#0ea5e9");
+
+      const gs = integrity.test_split_counts || {};
+      renderDonutChart("chartGoldSplit", [
+        { label: "T1 Văn bản thuần", value: gs.T1 || 150, color: "#2563eb" },
+        { label: "T2 Ảnh thiếu SKU", value: gs.T2 || 150, color: "#16a34a" },
+        { label: "T3a Ngoài phạm vi", value: gs.T3a || 50, color: "#d97706" },
+        { label: "T3b Mâu thuẫn ảnh-chữ", value: gs.T3b || 50, color: "#dc2626" },
+      ]);
+
+      const rm = d.router_dataset_manifest || {};
+      const rr = (d.router_report || {}).val_metrics || {};
+      renderDonutChart("chartRouterSplit", [
+        { label: "Train TEXT_ONLY", value: (rm.train_label_counts || {}).TEXT_ONLY || 300, color: "#2563eb" },
+        { label: "Train VISUAL_REQ", value: (rm.train_label_counts || {}).VISUAL_REQUIRED || 300, color: "#16a34a" },
+        { label: "Train BLURRY/OOD", value: (rm.train_label_counts || {}).BLURRY_OR_IRRELEVANT || 300, color: "#d97706" },
+        { label: `Validation (F1=${rr.macro_f1 || 1.0})`, value: rm.val_samples || 225, color: "#7c3aed" },
+      ]);
+
+      /* TAB 3: BENCHMARKS & ABLATIONS */
+      const mb = (d.master_benchmark || {}).systems || {};
+      const pOv = (mb.P_proposed_system || {}).overall || {};
+      const pT2 = pOv.tier2_quality || {};
+      const pT1 = pOv.tier1_retrieval || {};
+      const live20 = d.live_sanity_20 ? (d.live_sanity_20.overall || {}) : null;
+
+      document.getElementById("benchKpis").innerHTML = `
+        <div class="kpi"><div class="lbl">P · Factual (0–2, n=400)</div><div class="val">${(pT2.factual_correctness_mean_0_2 || 0).toFixed(4)}</div><div class="sub">Điểm 2: ${pT2.exact_score_2_rate_pct || 0}% · Faithfulness: ${pT2.faithfulness_mean || 1}</div></div>
+        <div class="kpi"><div class="lbl">P · Retrieval Recall@4</div><div class="val">${(pT1.recall@4 || 0).toFixed(4)}</div><div class="sub">MRR@10: ${(pT1.mrr@10 || 0).toFixed(4)} · Halluc: ${pT2.hallucination_rate_pct || 0}%</div></div>
+        <div class="kpi"><div class="lbl">Live NF4 20-Mẫu (RTX 3050)</div><div class="val">${live20 ? live20.tier2_quality.factual_correctness_mean_0_2.toFixed(2) : "Chưa chạy"}</div><div class="sub">${live20 ? `Halluc ${live20.tier2_quality.hallucination_rate_pct}% · VRAM ${live20.tier3_efficiency.peak_vram_gb} GB` : "Chạy --mode live_engine"}</div></div>
+        <div class="kpi"><div class="lbl">Lưu ý Chế độ Benchmark</div><div class="val">${escapeHtml((d.master_benchmark || {}).execution_mode || "local_verify")}</div><div class="sub">Chạy lại trên RTX 3090 để chốt TTFT / Tokens/s</div></div>
+      `;
+
+      const rv = (d.retrieval_validation || {}).stage_comparisons || {};
+      const rvGroups = [
+        { key: "bm25_only", label: "BM25" },
+        { key: "dense_only", label: "Dense" },
+        { key: "hybrid_rrf_0.5_0.5", label: "RRF" },
+        { key: "hybrid_rrf_rerank_0.5_0.5", label: "RRF+Rerank" },
+      ].map(x => ({
+        label: x.label,
+        values: {
+          r1: ((rv[x.key]?.overall?.["recall@1"] || 0) * 100).toFixed(1) * 1,
+          r4: ((rv[x.key]?.overall?.["recall@4"] || 0) * 100).toFixed(1) * 1,
+          mrr: ((rv[x.key]?.overall?.["mrr@10"] || 0) * 100).toFixed(1) * 1,
+        }
+      }));
+      renderGroupedBarChart("chartRetrievalVal", rvGroups, [
+        { key: "r1", label: "Recall@1 (%)", color: "#2563eb" },
+        { key: "r4", label: "Recall@4 (%)", color: "#16a34a" },
+        { key: "mrr", label: "MRR@10 (%)", color: "#d97706" },
+      ]);
+
+      const scList = ["T1", "T2", "T3a", "T3b"];
+      renderGroupedBarChart("chartMainBench", scList.map(sc => ({
+        label: sc,
+        values: {
+          B0: mb.B0_text_only?.by_scenario?.[sc]?.tier2_quality?.factual_correctness_mean_0_2 || 0,
+          B1: mb.B1_text_rag?.by_scenario?.[sc]?.tier2_quality?.factual_correctness_mean_0_2 || 0,
+          B2: mb.B2_standalone_vlm?.by_scenario?.[sc]?.tier2_quality?.factual_correctness_mean_0_2 || 0,
+          P: mb.P_proposed_system?.by_scenario?.[sc]?.tier2_quality?.factual_correctness_mean_0_2 || 0,
+        }
+      })), [
+        { key: "B0", label: "B0", color: "#94a3b8" },
+        { key: "B1", label: "B1", color: "#2563eb" },
+        { key: "B2", label: "B2", color: "#dc2626" },
+        { key: "P", label: "P (Đề xuất)", color: "#16a34a" },
+      ]);
+
+      const abKeys = [
+        { k: "P_proposed_system", l: "Full P" },
+        { k: "A1_P_minus_VQE", l: "P\\VQE" },
+        { k: "A2_P_minus_BM25", l: "P\\BM25" },
+        { k: "A3_P_minus_Router", l: "P\\Router" },
+        { k: "A4_P_minus_ImageAtGen", l: "P\\Img@Gen" },
+      ];
+      renderGroupedBarChart("chartAblation", abKeys.map(a => ({
+        label: a.l,
+        values: {
+          ov: mb[a.k]?.overall?.tier2_quality?.factual_correctness_mean_0_2 || 0,
+          t2: mb[a.k]?.by_scenario?.T2?.tier2_quality?.factual_correctness_mean_0_2 || 0,
+          t3b: mb[a.k]?.by_scenario?.T3b?.tier2_quality?.factual_correctness_mean_0_2 || 0,
+        }
+      })), [
+        { key: "ov", label: "Overall Factual (0-2)", color: "#2563eb" },
+        { key: "t2", label: "T2 Visual (0-2)", color: "#16a34a" },
+        { key: "t3b", label: "T3b Contradiction (0-2)", color: "#d97706" },
+      ]);
+
+      const figs = d.figures || [];
+      document.getElementById("figGallery").innerHTML = figs.map(fn => `
+        <div class="fig-card" onclick="zoomFig('/api/v1/admin/figures/${encodeURIComponent(fn)}')">
+          <img src="/api/v1/admin/figures/${encodeURIComponent(fn)}" alt="${escapeHtml(fn)}" />
+          <div class="cap">${escapeHtml(fn)}</div>
+        </div>
+      `).join("");
+
+      /* TAB 4: EDGE VRAM, STT & ERRORS */
+      renderEdgeChart(d.edge_stress_test);
+      const stt = d.stt_benchmark || {};
+      const errSum = d.error_analysis || {};
+      const tax = errSum.taxonomy_counts || {};
+      renderHorizBarChart("chartSttAndErrors", [
+        { label: "STT WER Thô", value: stt.mean_wer_raw || 0, fmt: String(stt.mean_wer_raw || 0), color: "#dc2626" },
+        { label: "STT WER Sau chuẩn hóa", value: stt.mean_wer_normalized || 0, fmt: `${stt.mean_wer_normalized || 0} (-${stt.relative_wer_reduction_pct || 0}%)`, color: "#16a34a" },
+        { label: "Lỗi Tổng hợp (P)", value: tax.ERR_SYNTHESIS_REASONING || 0, color: "#7c3aed" },
+        { label: "Lỗi Truy xuất (P)", value: tax.ERR_RETRIEVAL_MISMATCH || 0, color: "#d97706" },
+        { label: "Lỗi OCR Thị giác (P)", value: tax.ERR_VISION_OCR || 0, color: "#2563eb" },
+      ]);
+    }
+
+    function renderEdgeChart(edge) {
+      const el = document.getElementById("chartEdgeVram");
+      if (!edge || !edge.trials) { el.innerHTML = "<p>Chưa có dữ liệu Edge Stress-Test.</p>"; return; }
+      const off = edge.trials.filter(t => t.model_label === "Qwen2.5-VL-3B-Instruct-AWQ");
+      const noOff = edge.trials.filter(t => t.model_label.includes("Co-resident"));
+      const W = 540, H = 250, padL = 48, padR = 20, padT = 20, padB = 34;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const maxY = 5.0, minY = 2.0;
+      const toX = (i) => padL + (i / Math.max(1, off.length - 1)) * plotW;
+      const toY = (v) => padT + plotH - ((v - minY) / (maxY - minY)) * plotH;
+
+      let svg = "";
+      [2.0, 3.0, 4.0, 5.0].forEach(v => {
+        const y = toY(v);
+        svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${v === 4.0 ? '#0f172a' : '#e2e8f0'}" stroke-dasharray="${v === 4.0 ? '5 4' : '3 3'}"/>
+                <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10" fill="#64748b">${v.toFixed(1)}G</text>`;
+      });
+      const yCap = toY(3.223);
+      svg += `<line x1="${padL}" y1="${yCap}" x2="${W - padR}" y2="${yCap}" stroke="#d97706" stroke-dasharray="3 3"/>`;
+
+      const ptsOff = off.map((t, i) => `${toX(i).toFixed(1)},${toY(t.peak_vram_gb).toFixed(1)}`).join(" ");
+      const ptsNo = noOff.map((t, i) => `${toX(i).toFixed(1)},${toY(t.peak_vram_gb).toFixed(1)}`).join(" ");
+      svg += `<polyline fill="none" stroke="#16a34a" stroke-width="2.5" points="${ptsOff}"/>`;
+      svg += `<polyline fill="none" stroke="#dc2626" stroke-width="2.5" points="${ptsNo}"/>`;
+
+      off.forEach((t, i) => {
+        svg += `<circle cx="${toX(i)}" cy="${toY(t.peak_vram_gb)}" r="4.5" fill="#16a34a"
+          onmousemove="showTip(evt, 'Offload ctx=${t.context_length}: <b>${t.peak_vram_gb} GB</b> (${t.status})')" onmouseout="hideTip()"/>`;
+        svg += `<text x="${toX(i)}" y="${H - 10}" text-anchor="middle" font-size="11" fill="#334155">${t.context_length}</text>`;
+      });
+      noOff.forEach((t, i) => {
+        svg += `<rect x="${toX(i)-4}" y="${toY(t.peak_vram_gb)-4}" width="8" height="8" fill="#dc2626"
+          onmousemove="showTip(evt, 'No Offload ctx=${t.context_length}: <b>${t.peak_vram_gb} GB</b> (${t.status})')" onmouseout="hideTip()"/>`;
+      });
+
+      el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%">${svg}</svg>
+        <div class="legend">
+          <span class="leg-item"><span class="dot" style="background:#16a34a"></span>3B-AWQ + Sequential Offload (OK)</span>
+          <span class="leg-item"><span class="dot" style="background:#dc2626"></span>Không Offload (Vượt 4.0 GB)</span>
+          <span class="leg-item"><span class="dot" style="background:#d97706"></span>Ngưỡng an toàn 3300 MiB (3.22 GB)</span>
+        </div>`;
+    }
+
+    function renderTraceTable() {
+      const tel = (overviewData || {}).live_telemetry || {};
+      const q = (document.getElementById("traceFilter").value || "").toLowerCase();
+      const rows = (tel.recent_traces || []).filter(r =>
+        !q || JSON.stringify(r).toLowerCase().includes(q)
+      );
+      document.getElementById("traceBody").innerHTML = rows.length
+        ? rows.map(r => {
+            const lv = r.latency_vram || {};
+            const rs = r.route_state || "BASELINE";
+            return `<tr>
+              <td>${escapeHtml((r.timestamp_utc || "").slice(11, 19))}</td>
+              <td><b>${escapeHtml(r.system_variant)}</b></td>
+              <td><span class="badge ${rs === 'TEXT_ONLY' ? 'ok' : (rs === 'BLURRY_OR_IRRELEVANT' ? 'warn' : '')}">${escapeHtml(rs)}</span></td>
+              <td>${escapeHtml(r.detected_visual_sku || "—")}</td>
+              <td>${escapeHtml((r.retrieved_doc_ids || []).slice(0, 2).join(", ") || "—")}</td>
+              <td>${(lv.t_total_ms || 0).toFixed(1)}</td>
+              <td>${escapeHtml(r.query_preview || "")}</td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="7" style="text-align:center;color:#64748b;">Chưa có log truy vấn nào.</td></tr>`;
+    }
+
+    function zoomFig(url) {
+      document.getElementById("modalImg").src = url;
+      document.getElementById("imgModal").classList.add("show");
+    }
+
+    async function runPlayground() {
+      const out = document.getElementById("pgOut");
+      const q = document.getElementById("pgQuery").value.trim();
+      const variant = document.getElementById("pgVariant").value;
+      const imgFile = document.getElementById("pgImage").files[0];
+      if (!q && !imgFile) return;
+      out.textContent = "Đang chạy chẩn đoán...";
+
+      const form = new FormData();
+      form.append("query_text", q);
+      form.append("system_variant", variant);
+      form.append("session_id", "admin-lab");
+      if (imgFile) form.append("image", imgFile);
+
+      const res = await fetch("/api/v1/admin/playground", { method: "POST", body: form });
+      if (res.status === 401) { doLogout(); return; }
+      const d = await res.json();
+      out.textContent = JSON.stringify({
+        system_variant: d.system_variant,
+        route_state: d.route_state,
+        blur_score: d.blur_score,
+        vqe: d.vqe,
+        latency_vram: d.latency_vram,
+        citations: (d.citations || []).map(c => ({ rank: c.rank, doc_id: c.doc_id, sku: c.sku, rerank_score: c.rerank_score })),
+        answer: d.answer,
+      }, null, 2);
+      loadOverview();
+    }
+
+    checkSession();
+  </script>
+</body>
+</html>

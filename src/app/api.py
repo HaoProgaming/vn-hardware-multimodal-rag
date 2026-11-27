@@ -1,14 +1,17 @@
-"""WP7.1 FastAPI RESTful Backend (`POST /api/v1/chat`, `/api/v1/health`, `/api/v1/telemetry`)."""
+"""WP7.1 FastAPI Dual-Web Backend (Public Chatbot + Authenticated Admin Portal)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
+from src.app.auth import AdminAuthManager
 from src.app.service import MultimodalAssistantService
 
 
-STATIC_INDEX_PATH = Path(__file__).resolve().parent / "static" / "index.html"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC_CHAT_PATH = STATIC_DIR / "index.html"
+STATIC_ADMIN_PATH = STATIC_DIR / "admin.html"
 
 
 def create_app(
@@ -16,42 +19,116 @@ def create_app(
     hardware_profile_name: str | None = None,
     use_hf_retriever: bool = False,
 ) -> Any:
-    """Creates and configures the async FastAPI application."""
-    from fastapi import FastAPI, File, Form, UploadFile
-    from fastapi.responses import HTMLResponse, JSONResponse
+    """Creates async FastAPI app serving Web 1 (`/`) and protected Web 2 (`/admin`)."""
+    from fastapi import FastAPI, File, Form, Request, UploadFile
+    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
     app = FastAPI(
         title="VN Hardware Multimodal RAG Assistant",
-        version="1.0.0",
-        description="RESTful API & Telemetry Dashboard cho Trợ lý ảo Đa phương thức Tiếng Việt.",
+        version="2.0.0",
+        description="Web 1 Public Q&A Chatbot + Web 2 Authenticated Technical & Data Visualization Portal.",
     )
     service = MultimodalAssistantService(
         mode=mode,
         hardware_profile_name=hardware_profile_name,
         use_hf_retriever=use_hf_retriever,
     )
+    auth = AdminAuthManager()
     app.state.service = service
+    app.state.auth = auth
+
+    def _check_admin(request: Request) -> bool:
+        return auth.is_authenticated(request.headers.get("cookie"))
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> str:
-        return STATIC_INDEX_PATH.read_text(encoding="utf-8")
+        return STATIC_CHAT_PATH.read_text(encoding="utf-8")
+
+    @app.get("/admin", response_class=HTMLResponse)
+    async def admin_page() -> str:
+        return STATIC_ADMIN_PATH.read_text(encoding="utf-8")
 
     @app.get("/api/v1/health")
     async def health() -> JSONResponse:
-        return JSONResponse(service.health())
-
-    @app.get("/api/v1/telemetry")
-    async def telemetry() -> JSONResponse:
-        return JSONResponse(service.telemetry())
+        return JSONResponse(service.public_health())
 
     @app.post("/api/v1/chat")
     async def chat(
         query_text: str = Form(""),
         session_id: str = Form("default"),
+        image: UploadFile | None = File(None),
+        audio: UploadFile | None = File(None),
+    ) -> JSONResponse:
+        img_bytes = await image.read() if image is not None else None
+        img_name = image.filename if image is not None else None
+        aud_bytes = await audio.read() if audio is not None else None
+        aud_name = audio.filename if audio is not None else None
+        payload = service.public_chat(
+            query_text=query_text,
+            image_bytes=img_bytes,
+            image_filename=img_name,
+            audio_bytes=aud_bytes,
+            audio_filename=aud_name,
+            session_id=session_id,
+        )
+        return JSONResponse(payload)
+
+    @app.get("/api/v1/admin/session")
+    async def admin_session(request: Request) -> JSONResponse:
+        user = auth.get_authenticated_user(request.headers.get("cookie"))
+        return JSONResponse({"authenticated": user is not None, "username": user})
+
+    @app.post("/api/v1/admin/login")
+    async def admin_login(request: Request) -> JSONResponse:
+        data = await request.json()
+        uname = str(data.get("username", ""))
+        pw = str(data.get("password", ""))
+        if not auth.verify_credentials(uname, pw):
+            return JSONResponse({"error": "Sai tài khoản hoặc mật khẩu"}, status_code=401)
+        token = auth.create_session_token(auth.username)
+        resp = JSONResponse({"authenticated": True, "username": auth.username})
+        resp.headers["Set-Cookie"] = auth.build_set_cookie_header(token)
+        return resp
+
+    @app.post("/api/v1/admin/logout")
+    async def admin_logout(request: Request) -> JSONResponse:
+        auth.revoke_cookie(request.headers.get("cookie"))
+        resp = JSONResponse({"authenticated": False})
+        resp.headers["Set-Cookie"] = auth.build_clear_cookie_header()
+        return resp
+
+    @app.get("/api/v1/admin/overview")
+    async def admin_overview(request: Request) -> JSONResponse:
+        if not _check_admin(request):
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+        return JSONResponse(service.admin_overview())
+
+    @app.get("/api/v1/telemetry")
+    async def telemetry(request: Request) -> JSONResponse:
+        if not _check_admin(request):
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+        return JSONResponse(service.telemetry())
+
+    @app.get("/api/v1/admin/figures/{filename}")
+    async def admin_figure(filename: str, request: Request) -> Any:
+        if not _check_admin(request):
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+        fig_path = service.resolve_figure_path(filename)
+        if fig_path is None or not fig_path.is_file():
+            return JSONResponse({"error": "Figure not found"}, status_code=404)
+        return FileResponse(fig_path, media_type="image/png")
+
+    @app.post("/api/v1/admin/playground")
+    async def admin_playground(
+        request: Request,
+        query_text: str = Form(""),
+        session_id: str = Form("admin-playground"),
         system_variant: str = Form("P"),
         image: UploadFile | None = File(None),
         audio: UploadFile | None = File(None),
     ) -> JSONResponse:
+        if not _check_admin(request):
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
         img_bytes = await image.read() if image is not None else None
         img_name = image.filename if image is not None else None
         aud_bytes = await audio.read() if audio is not None else None

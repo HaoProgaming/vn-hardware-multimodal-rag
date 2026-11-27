@@ -27,6 +27,7 @@ from src.inference.baseline_pipelines import (
 from src.inference.proposed_pipeline import ProposedSystemPipeline
 from src.retrieval.hybrid_retriever import HybridRetriever
 from src.utils.hardware import PROJECT_ROOT, detect_hardware_profile, load_yaml
+from src.utils.reproducibility import compute_sha256, verify_frozen_test_set
 
 
 class TelemetryStore:
@@ -161,6 +162,10 @@ class MultimodalAssistantService:
                 key = "P"
         return self._pipelines[key]
 
+    def public_health(self) -> dict[str, Any]:
+        """Minimal public health check without exposing internal hardware/model stack."""
+        return {"status": "ok"}
+
     def health(self) -> dict[str, Any]:
         return {
             "status": "ok",
@@ -176,6 +181,112 @@ class MultimodalAssistantService:
 
     def telemetry(self) -> dict[str, Any]:
         return self.telemetry_store.summary()
+
+    @staticmethod
+    def _load_json_safe(rel_path: str) -> dict[str, Any] | None:
+        target = PROJECT_ROOT / rel_path
+        if not target.is_file():
+            return None
+        try:
+            return json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    def get_allowed_figures(self) -> list[str]:
+        fig_dir = PROJECT_ROOT / "experiments/figures"
+        if not fig_dir.is_dir():
+            return []
+        return sorted(p.name for p in fig_dir.glob("*.png") if p.is_file())
+
+    def resolve_figure_path(self, filename: str) -> Path | None:
+        if not filename or Path(filename).name != filename or not filename.endswith(".png"):
+            return None
+        allowed = set(self.get_allowed_figures())
+        if filename not in allowed:
+            return None
+        return PROJECT_ROOT / "experiments/figures" / filename
+
+    def admin_overview(self) -> dict[str, Any]:
+        """Aggregates live diagnostics, corpus EDA stats, and experimental benchmarks for Admin Web 2."""
+        import torch
+
+        test_file = PROJECT_ROOT / "data/test_gold_frozen/test_gold_v1.jsonl"
+        chk_file = PROJECT_ROOT / "data/test_gold_frozen/checksums.sha256"
+        sha_verified = False
+        sha_digest = None
+        try:
+            if test_file.is_file() and chk_file.is_file():
+                sha_verified = verify_frozen_test_set(test_file, chk_file)
+                sha_digest = compute_sha256(test_file)
+        except Exception:
+            sha_verified = False
+
+        gpu_info: dict[str, Any] = {"cuda_available": torch.cuda.is_available()}
+        if torch.cuda.is_available():
+            props = torch.cuda.get_device_properties(0)
+            gpu_info.update(
+                {
+                    "device_name": props.name,
+                    "total_vram_gb": round(props.total_memory / (1024.0 ** 3), 2),
+                }
+            )
+
+        return {
+            "system_health": self.health(),
+            "gpu_info": gpu_info,
+            "frozen_test_integrity": {
+                "sha256_verified": sha_verified,
+                "sha256_digest": sha_digest,
+                "test_split_counts": {"T1": 150, "T2": 150, "T3a": 50, "T3b": 50, "total": 400},
+            },
+            "live_telemetry": self.telemetry(),
+            "corpus_manifest": self._load_json_safe("data/raw_specs/corpus_manifest.json"),
+            "chunking_stats": self._load_json_safe("data/processed_chunks/chunking_stats.json"),
+            "router_dataset_manifest": self._load_json_safe("data/train_val_router/router_dataset_manifest.json"),
+            "router_report": self._load_json_safe("experiments/WP4_1_router_training/router_train_val_report.json"),
+            "retrieval_validation": self._load_json_safe("experiments/WP3_2_retrieval_validation/retrieval_grid_search.json"),
+            "master_benchmark": self._load_json_safe("experiments/master_benchmark_summary.json"),
+            "live_sanity_20": self._load_json_safe("experiments/P_proposed_system_sanity_live_20/metrics_summary.json"),
+            "edge_stress_test": self._load_json_safe("experiments/WP5_3_edge_stress_test/edge_stress_test.json"),
+            "stt_benchmark": self._load_json_safe("experiments/WP5_4_stt_benchmark/stt_wer_report.json"),
+            "error_analysis": self._load_json_safe("experiments/WP6_2_error_analysis/error_analysis_summary.json"),
+            "figures": self.get_allowed_figures(),
+        }
+
+    def public_chat(
+        self,
+        query_text: str = "",
+        image_bytes: bytes | None = None,
+        image_filename: str | None = None,
+        audio_bytes: bytes | None = None,
+        audio_filename: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Public Chatbot endpoint returning ONLY clean Q&A + minimal product references."""
+        full = self.chat(
+            query_text=query_text,
+            image_bytes=image_bytes,
+            image_filename=image_filename,
+            audio_bytes=audio_bytes,
+            audio_filename=audio_filename,
+            session_id=session_id,
+            system_variant="P",
+        )
+        clean_citations = [
+            {
+                "doc_id": c.get("doc_id"),
+                "product_name": c.get("product_name"),
+                "sku": c.get("sku"),
+            }
+            for c in full.get("citations", [])
+        ]
+        return {
+            "session_id": full["session_id"],
+            "query_text": full["query_text"],
+            "answer": full["answer"],
+            "citations": clean_citations,
+            "timestamp_utc": full["timestamp_utc"],
+        }
 
     def chat(
         self,

@@ -60,8 +60,15 @@ pip install -r requirements.txt
 # 2. Kiểm tra phần cứng & toàn vẹn môi trường
 python scripts/check_env.py
 
-# 3. Khởi chạy Web Chatbot + Telemetry Dashboard (http://127.0.0.1:8080)
-python -m src.app.standalone_server --host 127.0.0.1 --port 8080 --mode local_verify
+# 3. Khởi chạy Hệ thống 2 Web (Chế độ local_verify hoặc live_engine):
+#    - Web 1 (Chatbot Hỏi & Đáp công khai): http://127.0.0.1:8080/
+#    - Web 2 (Quản trị Kỹ thuật, Telemetry & Biểu đồ): http://127.0.0.1:8080/admin
+#      Tài khoản mặc định: admin / HardwareRAG@2026 (đổi qua ADMIN_USERNAME, ADMIN_PASSWORD)
+python -m src.app.standalone_server --host 127.0.0.1 --port 8080 --mode local_verify --portal all
+
+# Hoặc chạy 2 Web trên 2 cổng hoàn toàn riêng biệt:
+#   Terminal 1 (Web 1 Chatbot): python -m src.app.standalone_server --port 8080 --portal chat
+#   Terminal 2 (Web 2 Admin):   python -m src.app.standalone_server --port 8081 --portal admin
 # Hoặc chạy qua FastAPI + Uvicorn (khi đã cài fastapi, uvicorn, python-multipart):
 # uvicorn src.app.api:create_app --factory --host 0.0.0.0 --port 8080
 ```
