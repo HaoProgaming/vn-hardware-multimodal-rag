@@ -386,12 +386,33 @@ class MultimodalAssistantService:
                             result = pipe.run_query(query_text=effective_query, image_path=img_path)
                         finally:
                             pipe.mode = prev_mode
-                    if variant == "P" and img_path is None:
-                        suggestions = self.advisor.postprocess_standard_rag(
-                            effective_query,
-                            session_id or "default",
-                            result,
+                    # Rescue sharp hardware photos whose casual caption ("cái này là gì?") tripped text OOD router
+                    if (
+                        variant == "P"
+                        and img_path is not None
+                        and result.get("route_state") == "BLURRY_OR_IRRELEVANT"
+                        and result.get("blur_score") is not None
+                        and float(result["blur_score"]) >= float(getattr(pipe, "blur_threshold", 80.0))
+                    ):
+                        rescued = pipe.run_query(
+                            query_text=f"Nhận diện thông số kỹ thuật linh kiện card đồ họa mainboard CPU RAM nguồn trong ảnh: {effective_query}",
+                            image_path=img_path,
                         )
+                        if rescued.get("route_state") != "BLURRY_OR_IRRELEVANT":
+                            result = rescued
+                    if variant == "P":
+                        if img_path is None:
+                            suggestions = self.advisor.postprocess_standard_rag(
+                                effective_query,
+                                session_id or "default",
+                                result,
+                            )
+                        else:
+                            suggestions = self.advisor.postprocess_multimodal_result(
+                                effective_query,
+                                session_id or "default",
+                                result,
+                            )
 
             citations = [
                 {

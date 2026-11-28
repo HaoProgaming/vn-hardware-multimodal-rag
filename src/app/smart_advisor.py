@@ -758,6 +758,11 @@ class ConversationMemory:
                 "build may voi no",
                 "lap voi no",
                 "cau hinh do",
+                "cai trong anh",
+                "con trong anh",
+                "san pham trong anh",
+                "card trong anh",
+                "linh kien trong anh",
             )
         )
         if not explicit_ref:
@@ -1126,14 +1131,16 @@ class SmartHardwareAdvisor:
 
         budget_vnd = budget_override if budget_override is not None else parse_budget_vnd(query_text)
 
-        # Infer tier cleanly (avoid substring 'ai' false positive inside words!)
+        # Infer 4 tiers cleanly (entry <= 14.5tr, mid 14.5-28.5tr, upper_mid 28.5-48.5tr, high >= 48.5tr)
         tier = "mid"
         if (
             any(k in q_fold for k in ("4k", "cao cap", "flagship", "render", "tot nhat", "manh nhat", "deep learning"))
             or re.search(r"\bai\b", q_fold)
-            or (budget_vnd is not None and budget_vnd >= 35_000_000)
+            or (budget_vnd is not None and budget_vnd >= 48_500_000)
         ):
             tier = "high"
+        elif budget_vnd is not None and budget_vnd >= 28_500_000:
+            tier = "upper_mid"
         elif (
             any(k in q_fold for k in ("gia re", "tiet kiem", "van phong", "1080p", "pho thong", "sinh vien"))
             or (budget_vnd is not None and budget_vnd <= 14_500_000)
@@ -1148,6 +1155,7 @@ class SmartHardwareAdvisor:
             gpu_mentions = [deictic_series]
 
         gpus = self.catalog.by_category.get("GPU", [])
+        modern_gpus = [g for g in gpus if not g.gpu_series.startswith("GTX")] or gpus
         chosen_gpu: CatalogProduct | None = forced_gpu
         igpu_mode = False
 
@@ -1159,7 +1167,6 @@ class SmartHardwareAdvisor:
             )
             if candidates:
                 if "GPU" in owned_keys:
-                    # Prefer 12GB 2-fan popular retail edition when user says "có 1 con 3060"
                     candidates.sort(key=lambda g: (0 if g.vram_gb >= 12 else 1, g.est_price_vnd))
                 else:
                     candidates.sort(key=lambda g: (g.est_price_vnd if tier == "entry" else -g.boost_mhz))
@@ -1168,23 +1175,22 @@ class SmartHardwareAdvisor:
         if chosen_gpu is None:
             if budget_vnd is not None and "GPU" not in owned_keys:
                 if budget_vnd <= 11_500_000:
-                    # Ultra-tight 10tr full build -> iGPU-ready AM4 Ryzen 5 5600GT platform
                     igpu_mode = True
                 else:
-                    # Allocate ~42-48% of budget to GPU
-                    gpu_budget = budget_vnd * (0.42 if budget_vnd < 25_000_000 else 0.48)
-                    affordable = [g for g in gpus if g.est_price_vnd <= gpu_budget * 1.15]
+                    gpu_share = 0.34 if budget_vnd <= 17_500_000 else (0.43 if budget_vnd <= 28_500_000 else 0.47)
+                    gpu_budget = budget_vnd * gpu_share
+                    affordable = [g for g in modern_gpus if g.est_price_vnd <= gpu_budget * 1.15]
                     if affordable:
                         affordable.sort(key=lambda g: abs(g.est_price_vnd - gpu_budget))
                         chosen_gpu = affordable[0]
                     else:
-                        chosen_gpu = min(gpus, key=lambda g: g.est_price_vnd)
+                        chosen_gpu = min(modern_gpus, key=lambda g: g.est_price_vnd)
             else:
-                default_series = {"high": "RTX 5080", "mid": "RTX 5060 Ti", "entry": "RTX 3060"}[tier]
+                default_series = {"high": "RTX 5080", "upper_mid": "RTX 5070", "mid": "RTX 5060 Ti", "entry": "RTX 3060"}[tier]
                 candidates = self.catalog.find_by_series(default_series, category="GPU", exact_ti_sensitive=True)
-                chosen_gpu = candidates[0] if candidates else gpus[0]
+                chosen_gpu = candidates[0] if candidates else modern_gpus[0]
 
-        if chosen_gpu is not None and "GPU" not in owned_keys:
+        if chosen_gpu is not None and "GPU" not in owned_keys and budget_vnd is None:
             if chosen_gpu.gpu_series in ("RTX 5090", "RTX 4090", "RTX 5080", "RTX 4080 SUPER"):
                 tier = "high"
             elif chosen_gpu.gpu_series in ("RTX 3050", "RTX 5050", "ARC B570"):
@@ -1195,7 +1201,6 @@ class SmartHardwareAdvisor:
         if budget_vnd is not None and chosen_gpu is not None and "GPU" not in owned_keys:
             remaining_budget = max(5_000_000, budget_vnd - chosen_gpu.est_price_vnd)
         elif budget_vnd is None and "GPU" in owned_keys:
-            # Default balanced mid-entry chassis (~11tr) when user owns 3060 without stating budget
             remaining_budget = 11_000_000
 
         # Select CPU
@@ -1217,16 +1222,19 @@ class SmartHardwareAdvisor:
                 igpu_cpus.sort(key=lambda c: (0 if "5600gt" in _fold(c.product_name) else 1, abs(c.est_price_vnd - 2_900_000)))
                 chosen_cpu = igpu_cpus[0] if igpu_cpus else min(cpus, key=lambda c: c.est_price_vnd)
             elif remaining_budget is not None:
-                cpu_target = remaining_budget * (0.28 if "GPU" in owned_keys else 0.34)
+                cpu_target = remaining_budget * (0.28 if "GPU" in owned_keys else (0.36 if budget_vnd and budget_vnd < 30_000_000 else 0.34))
                 pool = cpus
                 if want_amd and not want_intel:
                     pool = [c for c in cpus if c.platform == "amd"] or cpus
                 elif want_intel and not want_amd:
                     pool = [c for c in cpus if c.platform == "intel"] or cpus
-                # Ensure chosen CPU socket actually has mainboards in stock
                 valid_socks = {m.socket for m in self.catalog.by_category.get("Mainboard", [])}
                 pool = [c for c in pool if c.socket in valid_socks] or pool
-                # For gaming with discrete GPU, prefer i5-12400F / Ryzen 5 5500 / 9600X over Athlon 3000G
+                if budget_vnd is not None and budget_vnd <= 18_500_000:
+                    d4_pool = [c for c in pool if c.socket in ("LGA1700", "AM4")]
+                    if d4_pool:
+                        pool = d4_pool
+                        cpu_target = min(cpu_target, 2_900_000)
                 pool_sorted = sorted(
                     pool,
                     key=lambda c: (
@@ -1237,7 +1245,7 @@ class SmartHardwareAdvisor:
                 chosen_cpu = pool_sorted[0]
             else:
                 pref_platform = "amd" if want_amd and not want_intel else "intel"
-                target_tier = 3 if tier == "high" else (2 if tier == "mid" else 1)
+                target_tier = 3 if tier == "high" else (2 if tier in ("upper_mid", "mid") else 1)
                 plat_cpus = [c for c in cpus if c.platform == pref_platform] or cpus
                 plat_cpus.sort(key=lambda c: (abs(c.tier_score - target_tier), -c.tdp_w))
                 chosen_cpu = plat_cpus[0]
@@ -1251,13 +1259,13 @@ class SmartHardwareAdvisor:
             if d5_mbs:
                 mbs = d5_mbs
         elif remaining_budget is not None and remaining_budget <= 13_500_000:
-            # Prefer affordable DDR4 mainboard (H610/B660/B550) when budget is tight
             d4_mbs = [m for m in mbs if m.ram_type == "DDR4"]
             if d4_mbs:
                 mbs = d4_mbs
 
-        if remaining_budget is not None and remaining_budget <= 14_500_000:
-            mbs.sort(key=lambda m: (m.est_price_vnd, 0 if "b550" in _fold(m.chipset) or "b660" in _fold(m.chipset) or "h610" in _fold(m.chipset) else 1))
+        if remaining_budget is not None and remaining_budget <= 26_000_000:
+            # Prefer solid B-series/H610 over pricey Z890/X870E when under ~45tr total
+            mbs.sort(key=lambda m: (0 if m.chipset.startswith(("B", "H", "A")) or not m.chipset else 1, m.est_price_vnd))
         else:
             target_mb_tier = 3 if tier == "high" else 2
             mbs.sort(key=lambda m: (abs(m.tier_score - target_mb_tier), 0 if m.form_factor == "ATX" else 1, m.est_price_vnd))
@@ -1265,28 +1273,36 @@ class SmartHardwareAdvisor:
 
         # RAM matching Mainboard.ram_type
         rams = [r for r in self.catalog.by_category.get("RAM", []) if r.ram_type == chosen_mb.ram_type] or self.catalog.by_category.get("RAM", [])
-        desired_ram_gb = 64 if tier == "high" else (16 if (remaining_budget is not None and remaining_budget <= 13_500_000) else 32)
+        if budget_vnd is not None and budget_vnd >= 65_000_000:
+            desired_ram_gb = 64
+        elif remaining_budget is not None and remaining_budget <= 13_500_000:
+            desired_ram_gb = 16
+        elif tier == "high" and budget_vnd is None:
+            desired_ram_gb = 64
+        else:
+            desired_ram_gb = 32
         if "32gb" in q_fold:
             desired_ram_gb = 32
         elif "64gb" in q_fold:
             desired_ram_gb = 64
         elif "16gb" in q_fold:
             desired_ram_gb = 16
-        rams.sort(key=lambda r: (abs(r.capacity_gb - desired_ram_gb), r.est_price_vnd if tier == "entry" else -r.speed_mhz))
+        rams.sort(key=lambda r: (abs(r.capacity_gb - desired_ram_gb), r.est_price_vnd if tier != "high" else -r.speed_mhz))
         chosen_ram = rams[0]
 
         # Storage
         ssds = self.catalog.by_category.get("Storage", [])
-        desired_ssd_gb = 2000 if tier == "high" else 1000
-        want_gen = "PCIe 5.0" if tier == "high" else "PCIe 4.0"
+        want_gen5_ssd = (budget_vnd is None and tier == "high") or (budget_vnd is not None and budget_vnd >= 55_000_000)
+        desired_ssd_gb = 2000 if (tier == "high" and (budget_vnd is None or budget_vnd >= 48_500_000)) else 1000
+        want_gen = "PCIe 5.0" if want_gen5_ssd else "PCIe 4.0"
         ssds_sorted = sorted(
             ssds,
             key=lambda s: (0 if want_gen in s.pcie_gen else 1, abs(s.capacity_gb - desired_ssd_gb), s.est_price_vnd),
         )
         chosen_ssd = ssds_sorted[0]
 
-        # PSU with safety headroom (or 550W/650W GPU-upgrade-ready PSU for iGPU budget build)
-        gpu_tdp = chosen_gpu.tdp_w if chosen_gpu else 170  # keep headroom for future mid GPU even in iGPU build!
+        # PSU with safety headroom
+        gpu_tdp = chosen_gpu.tdp_w if chosen_gpu else 170
         gpu_rec = chosen_gpu.recommended_psu_w if chosen_gpu else 550
         min_psu_w = max(gpu_rec, chosen_cpu.tdp_w + gpu_tdp + 180)
         need_12v2x6 = bool(chosen_gpu and ("12v-2x6" in chosen_gpu.connector.lower() or chosen_gpu.tdp_w >= 280))
@@ -1312,7 +1328,9 @@ class SmartHardwareAdvisor:
         if not valid_cases:
             valid_cases = sorted(cases, key=lambda c: -c.max_gpu_length_mm)
         else:
-            if tier == "entry" or (remaining_budget is not None and remaining_budget <= 14_500_000):
+            if budget_vnd is not None and budget_vnd < 55_000_000:
+                valid_cases.sort(key=lambda c: (c.est_price_vnd, 0 if c.supports_360_rad else 1))
+            elif tier in ("entry", "mid"):
                 valid_cases.sort(key=lambda c: c.est_price_vnd)
             else:
                 valid_cases.sort(key=lambda c: (0 if c.supports_360_rad else 1, c.est_price_vnd))
@@ -1320,27 +1338,29 @@ class SmartHardwareAdvisor:
 
         # Cooling matching CPU socket, TDP, and Case clearance
         coolers = self.catalog.by_category.get("Cooling", [])
-        valid_coolers = [
-            cl
-            for cl in coolers
-            if (not cl.cooler_sockets or chosen_cpu.socket in cl.cooler_sockets)
-            and cl.cooler_tdp_w >= chosen_cpu.tdp_w
-            and (
-                (cl.is_aio and (cl.rad_size_mm < 360 or chosen_case.supports_360_rad))
-                or (not cl.is_aio and cl.cooler_height_mm <= chosen_case.max_cooler_height_mm)
-            )
-        ]
-        if not valid_coolers:
-            valid_coolers = [
-                cl for cl in coolers if not cl.cooler_sockets or chosen_cpu.socket in cl.cooler_sockets
-            ] or coolers
+        def _fit_coolers(target_case: CatalogProduct) -> list[CatalogProduct]:
+            res_c = [
+                cl
+                for cl in coolers
+                if (not cl.cooler_sockets or chosen_cpu.socket in cl.cooler_sockets)
+                and cl.cooler_tdp_w >= chosen_cpu.tdp_w
+                and (
+                    (cl.is_aio and (cl.rad_size_mm < 360 or target_case.supports_360_rad))
+                    or (not cl.is_aio and cl.cooler_height_mm <= target_case.max_cooler_height_mm)
+                )
+            ]
+            if not res_c:
+                res_c = [cl for cl in coolers if not cl.cooler_sockets or chosen_cpu.socket in cl.cooler_sockets] or coolers
+            return res_c
+
+        valid_coolers = _fit_coolers(chosen_case)
         prefer_aio = (tier == "high" or chosen_cpu.tdp_w >= 200) and "tan khi" not in q_fold
         is_sff_case = chosen_case.max_cooler_height_mm < 130
         valid_coolers.sort(
             key=lambda cl: (
                 0 if cl.is_aio == prefer_aio else 1,
                 0 if (is_sff_case or cl.is_aio or cl.cooler_height_mm >= 120) else 1,
-                cl.est_price_vnd if tier == "entry" else abs(cl.cooler_tdp_w - chosen_cpu.tdp_w),
+                cl.est_price_vnd if (tier != "high" or budget_vnd is not None) else abs(cl.cooler_tdp_w - chosen_cpu.tdp_w),
             )
         )
         chosen_cooler = valid_coolers[0]
@@ -1357,10 +1377,70 @@ class SmartHardwareAdvisor:
         if chosen_gpu is not None:
             parts["GPU"] = chosen_gpu
 
-        # Compute totals
-        total_buy_vnd = sum(
-            p.est_price_vnd for slot, p in parts.items() if slot not in owned_keys
-        )
+        # Budget convergence guard: if total exceeds target budget by >7%, trim non-essential upgrades safely
+        def _calc_total() -> int:
+            return sum(p.est_price_vnd for slot, p in parts.items() if slot not in owned_keys)
+
+        if budget_vnd is not None and not igpu_mode and _calc_total() > int(budget_vnd * 1.07):
+            cap = int(budget_vnd * 1.07)
+            # 1) Cheapest valid SSD (1TB PCIe 4.0)
+            p4_1tb = sorted([s for s in ssds if s.capacity_gb <= 1000], key=lambda s: s.est_price_vnd)
+            if p4_1tb and parts["SSD"].est_price_vnd > p4_1tb[0].est_price_vnd:
+                parts["SSD"] = p4_1tb[0]
+            # 2) Cheapest compatible Air Cooler
+            if _calc_total() > cap:
+                air_ok = sorted(
+                    [cl for cl in _fit_coolers(parts["Case"]) if not cl.is_aio and cl.cooler_height_mm >= 120],
+                    key=lambda cl: cl.est_price_vnd,
+                )
+                if air_ok and parts["Cooling"].est_price_vnd > air_ok[0].est_price_vnd:
+                    parts["Cooling"] = air_ok[0]
+            # 3) Step RAM down (64 -> 32 -> 16GB)
+            if _calc_total() > cap and parts["RAM"].capacity_gb > 16:
+                for tgt_gb in (32, 16):
+                    if _calc_total() <= cap:
+                        break
+                    if parts["RAM"].capacity_gb > tgt_gb:
+                        r_cands = sorted(rams, key=lambda r: (abs(r.capacity_gb - tgt_gb), r.est_price_vnd))
+                        if r_cands and r_cands[0].est_price_vnd < parts["RAM"].est_price_vnd:
+                            parts["RAM"] = r_cands[0]
+            # 4) Cheapest compatible Mainboard on same socket & RAM type
+            if _calc_total() > cap:
+                mb_cands = sorted(
+                    [m for m in mbs if m.ram_type == parts["RAM"].ram_type],
+                    key=lambda m: m.est_price_vnd,
+                )
+                if mb_cands and mb_cands[0].est_price_vnd < parts["Mainboard"].est_price_vnd:
+                    parts["Mainboard"] = mb_cands[0]
+                    # Re-verify Case supports stepped-down Mainboard form factor
+                    valid_cases = [
+                        c for c in cases
+                        if c.max_gpu_length_mm >= min_case_len and parts["Mainboard"].form_factor in c.supported_form_factors
+                    ] or valid_cases
+                    parts["Case"] = sorted(valid_cases, key=lambda c: c.est_price_vnd)[0]
+            # 5) Step down modern GPU slightly if still >12% over and GPU wasn't fixed by user
+            if _calc_total() > int(budget_vnd * 1.12) and forced_gpu is None and "GPU" not in owned_keys and not gpu_mentions and "GPU" in parts:
+                other_sum = sum(p.est_price_vnd for s, p in parts.items() if s != "GPU")
+                gpu_cap = max(4_400_000, cap - other_sum)
+                cheaper_gpus = [g for g in modern_gpus if g.est_price_vnd <= gpu_cap]
+                if cheaper_gpus:
+                    parts["GPU"] = max(cheaper_gpus, key=lambda g: g.est_price_vnd)
+                    chosen_gpu = parts["GPU"]
+                    min_psu_w = max(chosen_gpu.recommended_psu_w, chosen_cpu.tdp_w + chosen_gpu.tdp_w + 180)
+                    need_12v2x6 = "12v-2x6" in chosen_gpu.connector.lower() or chosen_gpu.tdp_w >= 280
+                    v_psus = [p for p in psus if p.psu_wattage >= min_psu_w and (not need_12v2x6 or p.has_12v2x6)] or psus
+                    parts["PSU"] = sorted(v_psus, key=lambda p: (p.psu_wattage, p.est_price_vnd))[0]
+
+        chosen_cpu = parts["CPU"]
+        chosen_mb = parts["Mainboard"]
+        chosen_ram = parts["RAM"]
+        chosen_ssd = parts["SSD"]
+        chosen_psu = parts["PSU"]
+        chosen_cooler = parts["Cooling"]
+        chosen_case = parts["Case"]
+        chosen_gpu = parts.get("GPU")
+
+        total_buy_vnd = _calc_total()
         gpu_desc = f"dài `{chosen_gpu.length_mm}mm`" if chosen_gpu else "dự trù khoang nâng cấp card dài `<= 305mm`"
         checks = [
             f"**Socket CPU ↔ Mainboard**: `{chosen_cpu.socket}` khớp hoàn toàn với `{chosen_mb.socket}` ({chosen_mb.chipset or chosen_mb.form_factor}).",
@@ -1464,34 +1544,37 @@ class SmartHardwareAdvisor:
 
         # ChatGPT-like reasoning opening tailored to user's exact scenario
         parts.append("### Phân tích & Định hướng Cấu hình")
+        cpu_short = cpu.product_name.replace("Bộ vi xử lý ", "")
+        gpu_short = gpu.product_name.replace("Card đồ họa ", "") if gpu else "iGPU Radeon Graphics"
         if is_modify_note:
             parts.append(
-                f"Mình đã điều chỉnh lại cấu hình theo yêu cầu mới của bạn với nền tảng **{cpu.product_name}**"
+                f"Mình đã điều chỉnh lại cấu hình theo yêu cầu mới của bạn với CPU **{cpu_short}**"
                 + (f" và mục tiêu ngân sách **{format_million(budget_vnd)}**" if budget_vnd else "")
                 + ", toàn bộ thông số tương thích đã được kiểm tra lại đồng bộ."
             )
         elif "GPU" in owned_keys and gpu is not None:
             parts.append(
-                f"Tuyệt vời — vì bạn đã **có sẵn {gpu.product_name}** (`0 đ`), toàn bộ ngân sách"
+                f"Tuyệt vời — vì bạn đã **có sẵn {gpu_short}** (`0 đ`), toàn bộ ngân sách"
                 + (f" khoảng **{format_million(budget_vnd)}**" if budget_vnd else " tối ưu")
                 + " sẽ được tập trung vào **7 linh kiện nền tảng còn lại**: ưu tiên CPU đủ khỏe để phát huy tối đa sức mạnh của GPU ở 1080p/2K, nguồn ổn định >= 550–650W và vỏ Case thoáng khí."
             )
         elif igpu_mode and budget_vnd is not None:
             parts.append(
-                f"Với ngân sách khoảng **{format_million(budget_vnd)}** cho trọn bộ máy mới 100%, phương án thông minh nhất là dùng **{cpu.product_name}** (tích hợp đồ họa **Radeon Graphics** chơi mượt ngay LOL, Valorant, CS2, GTA V nhẹ) đi kèm **nguồn dư tải ({build['PSU'].psu_wattage}W)** — để sau này bạn gắn thêm RTX 3060/4060 là chiến game AAA ngay mà **không phải thay nguồn hay nâng cấp lại nền tảng**."
+                f"Với ngân sách khoảng **{format_million(budget_vnd)}** cho trọn bộ máy mới 100%, phương án thông minh nhất là dùng CPU **{cpu_short}** (tích hợp đồ họa **Radeon Graphics** chơi mượt ngay LOL, Valorant, CS2, GTA V nhẹ) đi kèm **nguồn dư tải ({build['PSU'].psu_wattage}W)** — để sau này bạn gắn thêm RTX 3060/4060 là chiến game AAA ngay mà **không phải thay nguồn hay nâng cấp lại nền tảng**."
             )
         elif budget_vnd is not None and gpu is not None:
             parts.append(
-                f"Trong tầm ngân sách **{format_million(budget_vnd)}**, tỷ trọng chi phí được phân bổ cân đối (~40–48% cho **{gpu.gpu_series}**, phần còn lại cho CPU **{cpu.product_name}**, RAM, SSD NVMe 1TB và PSU chuẩn 80 Plus) giúp tối ưu hiệu năng Gaming/Đồ họa mà không bị nghẽn cổ chai."
+                f"Trong tầm ngân sách **{format_million(budget_vnd)}**, tỷ trọng chi phí được phân bổ cân đối (~40–48% cho **{gpu.gpu_series}**, phần còn lại cho CPU **{cpu_short}**, RAM, SSD NVMe 1TB và PSU chuẩn 80 Plus) giúp tối ưu hiệu năng Gaming/Đồ họa mà không bị nghẽn cổ chai."
             )
         else:
             parts.append(
-                f"Cấu hình được cân đối quanh bộ đôi **{cpu.product_name}** + **{gpu.product_name if gpu else 'iGPU'}** với đầy đủ 8 linh kiện đồng bộ chính hãng."
+                f"Cấu hình được cân đối quanh bộ đôi CPU **{cpu_short}** + GPU **{gpu_short}** với đầy đủ 8 linh kiện đồng bộ chính hãng."
             )
 
         tier_label = {
             "high": "Cao cấp (4K Gaming / AI / Workstation)",
-            "mid": "Tầm trung - Cận cao cấp (2K Gaming / Đồ họa)",
+            "upper_mid": "Cận cao cấp (2K Ultra / Đồ họa nặng)",
+            "mid": "Tầm trung (Full HD Ultra / 2K Gaming)",
             "entry": "Phổ thông / Tối ưu chi phí (Full HD)",
         }[tier]
         parts.append(f"\n### Bảng Cấu hình Chi tiết & Giá Tham khảo ({tier_label})")
@@ -1533,8 +1616,15 @@ class SmartHardwareAdvisor:
                 "- **Phương án đổi nếu muốn**: Bạn có thể nhắn trực tiếp *\"đổi sang CPU AMD đi\"*, *\"nâng RAM lên 32GB\"*, hoặc *\"giảm xuống tầm 8–9 triệu\"* để mình tính lại ngay."
             )
         else:
+            gs = (gpu.gpu_series if gpu else "").upper()
+            if any(x in gs for x in ("5090", "4090", "5080", "4080", "5070 TI", "4070 TI", "7900 XTX", "7900 XT")):
+                res_target = "2K Ultra đến 4K Gaming / AI nặng"
+            elif any(x in gs for x in ("5070", "4070", "5060 TI", "7900 GRE", "7800 XT", "9070")):
+                res_target = "2K High–Ultra Gaming"
+            else:
+                res_target = "Full HD (1080p) High–Ultra"
             parts.append(
-                f"- **Hiệu năng tổng thể**: Bộ đôi **{cpu.product_name}** + **{gpu.product_name if gpu else 'iGPU'}** xử lý tốt từ gaming độ phân giải {('4K' if tier == 'high' else ('2K' if tier == 'mid' else 'Full HD'))} đến dựng video/đa nhiệm.\n"
+                f"- **Hiệu năng tổng thể**: Bộ đôi CPU **{cpu_short}** + GPU **{gpu_short}** xử lý mượt mà ở mức **{res_target}** và công việc dựng phim/đa nhiệm.\n"
                 "- **Tùy chỉnh theo túi tiền**: Nếu bạn muốn chuyển sang nền tảng đối thủ (Intel ↔ AMD), hạ giá xuống mức ngân sách cụ thể hoặc đổi sang tản nhiệt khí cho tiết kiệm, cứ nhắn trực tiếp cho mình."
             )
 
@@ -2219,6 +2309,71 @@ class SmartHardwareAdvisor:
                     f"Build PC dùng {top_prod.product_name.replace('Bộ vi xử lý ', '')}",
                     "Cần chọn tản nhiệt nào phù hợp với CPU này?",
                 ]
+        return [
+            "Đề xuất 1 cấu hình PC khoảng 10 triệu và giá tiền từng linh kiện",
+            "Có mấy loại RTX 3060 trong kho dữ liệu?",
+            "Tui có sẵn 1 con RTX 3060 muốn build PC chơi game",
+        ]
+
+    def postprocess_multimodal_result(
+        self,
+        query_text: str,
+        session_id: str,
+        result: dict[str, Any],
+    ) -> list[str]:
+        """Enriches image-based answers with VND prices, session memory, and smart follow-up chips."""
+        rstate = str(result.get("route_state", ""))
+        if rstate == "BLURRY_OR_IRRELEVANT":
+            return [
+                "Hướng dẫn chụp ảnh tem/nhãn linh kiện rõ nét nhất",
+                "Có mấy loại RTX 3060 trong kho dữ liệu?",
+                "Đề xuất 1 cấu hình PC khoảng 10 triệu và giá tiền từng linh kiện",
+            ]
+
+        doc_ids = result.get("retrieved_doc_ids", [])
+        top_prod = self.catalog.by_doc_id.get(str(doc_ids[0])) if doc_ids else None
+        if top_prod is None:
+            det_sku = str(result.get("detected_visual_sku") or "").lower()
+            if det_sku:
+                top_prod = self.catalog.by_sku.get(det_sku)
+
+        if top_prod is not None:
+            ans = str(result.get("answer", ""))
+            if "Giá tham khảo" not in ans:
+                result["answer"] = (
+                    ans.rstrip()
+                    + f"\n- Giá tham khảo thị trường: **~{format_vnd(top_prod.est_price_vnd)}**"
+                )
+            series_lbl = top_prod.gpu_series or top_prod.product_name
+            self.memory.set_catalog_state(
+                session_id=session_id,
+                label=top_prod.product_name,
+                series_family=series_lbl,
+                category=top_prod.category,
+                all_matches=[top_prod],
+                shown_items=[top_prod],
+            )
+            self.memory.record_turn(
+                session_id=session_id,
+                query=query_text,
+                intent="VISUAL_LOOKUP",
+                focus_series=series_lbl,
+                focus_skus=[top_prod.sku],
+                focus_category=top_prod.category,
+                summary=f"Nhận diện ảnh: {top_prod.sku}",
+            )
+            if top_prod.category == "GPU":
+                return [
+                    f"Build PC chơi game tầm 20 triệu với {series_lbl}",
+                    f"Nguồn bao nhiêu W thì cân ổn {series_lbl}?",
+                    f"{series_lbl} có mấy loại trong kho dữ liệu?",
+                ]
+            return [
+                f"Build cấu hình PC tương thích với {top_prod.sku}",
+                f"Kiểm tra tương thích cho {top_prod.product_name}",
+                "Đề xuất 1 cấu hình PC khoảng 15 triệu",
+            ]
+
         return [
             "Đề xuất 1 cấu hình PC khoảng 10 triệu và giá tiền từng linh kiện",
             "Có mấy loại RTX 3060 trong kho dữ liệu?",

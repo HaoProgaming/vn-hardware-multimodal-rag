@@ -424,6 +424,68 @@ class TestConversationalBudgetAndMemory(unittest.TestCase):
             svc.close()
 
 
+class TestMultimodalSttAndBudgetAccuracy(unittest.TestCase):
+    def test_blur_sharp_contradiction_stt_and_budget_convergence(self) -> None:
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None)
+        try:
+            # 1. Blurry PCB image refuses & offers photography suggestions
+            blur_p = PROJECT_ROOT / "data/train_val_router/images/blur_pcb_000.png"
+            r_blur = svc.public_chat(
+                query_text="Linh kiện trong ảnh này là gì?",
+                image_bytes=blur_p.read_bytes(),
+                image_filename="blur_pcb_000.png",
+                session_id="mm-1",
+            )
+            self.assertIn("hơi mờ", r_blur["answer"])
+            self.assertGreaterEqual(len(r_blur.get("suggestions", [])), 2)
+
+            # 2. Sharp label image + casual caption rescues cleanly -> VND price + text follow-up works!
+            sharp_p = PROJECT_ROOT / "data/train_val_router/images/vis_sharp_015.png"
+            r_sharp = svc.public_chat(
+                query_text="Linh kiện trong ảnh này dùng giao tiếp gì?",
+                image_bytes=sharp_p.read_bytes(),
+                image_filename="vis_sharp_015.png",
+                session_id="mm-2",
+            )
+            self.assertIn("Arc B580", r_sharp["answer"])
+            self.assertIn("Giá tham khảo thị trường", r_sharp["answer"])
+
+            r_fu = svc.public_chat(
+                query_text="Build PC chơi game tầm 20 triệu với con đó đi",
+                session_id="mm-2",
+            )
+            self.assertIn("Arc B580", r_fu["answer"])
+            self.assertIn("5/5 Đạt", r_fu["answer"])
+
+            # 3. Spoken Vietnamese-English code-switching normalizes & routes properly
+            r_stt = svc.public_chat(
+                query_text="bêu một bộ máy tầm hai mươi triệu chơi game hai ka",
+                session_id="stt-20",
+            )
+            self.assertIn("5/5 Đạt", r_stt["answer"])
+            self.assertNotIn("GTX", r_stt["answer"])
+
+            # 4. Budget convergence 15tr, 20tr, 25tr, 35tr, 50tr (modern non-GTX GPUs & accurate VND target)
+            import re
+            for target_m in (15, 20, 25, 35, 50):
+                res = svc.public_chat(
+                    query_text=f"tư vấn build cấu hình PC chơi game tầm {target_m}tr",
+                    session_id=f"conv-{target_m}",
+                )
+                ans = res["answer"]
+                self.assertNotIn("GTX", ans, f"Legacy GTX unexpectedly picked for {target_m}tr")
+                m = re.search(r"\*\*Tổng chi phí dự kiến cần mua\*\*:\s*\*\*([\d.]+)\s*đ\*\*", ans)
+                self.assertIsNotNone(m, f"Missing total cost for {target_m}tr")
+                total_vnd = int(m.group(1).replace(".", ""))
+                self.assertLessEqual(
+                    total_vnd,
+                    target_m * 1_000_000 * 1.12,
+                    f"{target_m}tr exceeded +12% cap: {total_vnd}",
+                )
+        finally:
+            svc.close()
+
+
 class TestPackagingAndThesisChapters(unittest.TestCase):
     def test_thesis_chapters_defense_and_requirements(self) -> None:
         self.assertTrue((PROJECT_ROOT / "requirements.txt").is_file())
