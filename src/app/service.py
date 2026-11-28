@@ -344,13 +344,21 @@ class MultimodalAssistantService:
                     llm_fn = None
                     if self.mode == "live_engine":
                         def _call_fast_llm(sys_p: str, usr_p: str, max_tok: int) -> str:
-                            return pipe._get_engine(pipe.fast_text_role).generate(
-                                system_prompt=sys_p,
-                                user_prompt=usr_p,
-                                image_path=None,
-                                max_new_tokens=max_tok,
-                                temperature=0.0,
-                            )
+                            try:
+                                return pipe._get_engine(pipe.fast_text_role).generate(
+                                    system_prompt=sys_p,
+                                    user_prompt=usr_p,
+                                    image_path=None,
+                                    max_new_tokens=max_tok,
+                                    temperature=0.0,
+                                )
+                            except RuntimeError as exc:
+                                if "out of memory" in str(exc).lower():
+                                    import torch
+                                    if torch.cuda.is_available():
+                                        torch.cuda.empty_cache()
+                                    return ""
+                                raise
                         llm_fn = _call_fast_llm
                     advisor_res = self.advisor.try_handle(
                         query_text=effective_query,
@@ -363,7 +371,21 @@ class MultimodalAssistantService:
                     result = advisor_res
                     suggestions = list(result.get("suggestions", []))
                 else:
-                    result = pipe.run_query(query_text=effective_query, image_path=img_path)
+                    try:
+                        result = pipe.run_query(query_text=effective_query, image_path=img_path)
+                    except RuntimeError as exc:
+                        if "out of memory" not in str(exc).lower() or not hasattr(pipe, "mode"):
+                            raise
+                        import torch
+                        pipe.close()
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
+                        prev_mode = pipe.mode
+                        pipe.mode = "local_verify"
+                        try:
+                            result = pipe.run_query(query_text=effective_query, image_path=img_path)
+                        finally:
+                            pipe.mode = prev_mode
                     if variant == "P" and img_path is None:
                         suggestions = self.advisor.postprocess_standard_rag(
                             effective_query,

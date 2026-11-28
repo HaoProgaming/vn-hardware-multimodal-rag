@@ -362,6 +362,68 @@ class TestExpertHardwarePlaybook(unittest.TestCase):
             svc.close()
 
 
+class TestConversationalBudgetAndMemory(unittest.TestCase):
+    def test_budget_10tr_owned_3060_and_multi_turn_typo_followup(self) -> None:
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None)
+        try:
+            # 1. Exact 10tr budget build with per-component VND prices & realistic guidance
+            b10 = svc.public_chat(
+                query_text="đề xuất 1 cấu hình khoảng 10 tr và giá tiền cho từng linh kiện",
+                session_id="u-budget-10",
+            )
+            self.assertIn("Giá tham khảo", b10["answer"])
+            self.assertIn("Tổng chi phí dự kiến cần mua", b10["answer"])
+            self.assertIn("5/5 Đạt", b10["answer"])
+
+            # 2. Owned RTX 3060 without budget AND with 10tr budget
+            o1 = svc.public_chat(
+                query_text="h tui có 1 con 3060 muốn build thành 1 cái pc để chơi game",
+                session_id="u-owned-3060-a",
+            )
+            self.assertIn("0 đ (Đã có sẵn)", o1["answer"])
+            self.assertIn("RTX 3060", o1["answer"])
+            self.assertIn("5/5 Đạt", o1["answer"])
+
+            o1_b = svc.public_chat(
+                query_text="nếu ngân sách tầm 10tr cho mấy món còn lại thôi thì sao?",
+                session_id="u-owned-3060-a",
+            )
+            self.assertIn("0 đ (Đã có sẵn)", o1_b["answer"])
+            self.assertIn("Tổng chi phí dự kiến cần mua", o1_b["answer"])
+
+            o2 = svc.public_chat(
+                query_text="h tui có sẵn 1 con 3060 muốn build PC chơi game tầm 10tr",
+                session_id="u-owned-3060-b",
+            )
+            self.assertIn("0 đ (Đã có sẵn)", o2["answer"])
+            self.assertIn("Tổng chi phí dự kiến cần mua", o2["answer"])
+
+            # 3. Multi-turn catalog + typo 'asu' -> ASUS + ordinal drilldown + build + AMD switch
+            t1 = svc.public_chat(query_text="có mấy loại 3060?", session_id="u-multi")
+            self.assertIn("20 mẫu", t1["answer"])
+
+            t2 = svc.public_chat(query_text="đưa tui coi mấy loại của asu", session_id="u-multi")
+            self.assertIn("8 mẫu", t2["answer"])
+            self.assertIn("ASUS", t2["answer"])
+            self.assertIn("Giá tham khảo", t2["answer"])
+
+            t3 = svc.public_chat(query_text="con đầu tiên giá bao nhiêu và dài mấy mm?", session_id="u-multi")
+            self.assertIn("ASUS", t3["answer"])
+            self.assertIn("Giá tham khảo thị trường", t3["answer"])
+
+            t4 = svc.public_chat(
+                query_text="lấy con đầu tiên build thành PC chơi game khoảng 15 triệu",
+                session_id="u-multi",
+            )
+            self.assertIn("5/5 Đạt", t4["answer"])
+
+            t5 = svc.public_chat(query_text="đổi sang CPU AMD đi", session_id="u-multi")
+            self.assertIn("AMD", t5["answer"])
+            self.assertIn("AM", t5["answer"])
+        finally:
+            svc.close()
+
+
 class TestPackagingAndThesisChapters(unittest.TestCase):
     def test_thesis_chapters_defense_and_requirements(self) -> None:
         self.assertTrue((PROJECT_ROOT / "requirements.txt").is_file())

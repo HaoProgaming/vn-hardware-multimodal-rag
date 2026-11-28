@@ -218,7 +218,7 @@
     .md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
     .md-table tr:last-child td { border-bottom: none; }
     .md-table th { background: var(--surface-soft); font-weight: 600; color: #1e293b; white-space: nowrap; }
-    .md-table td:first-child { white-space: nowrap; }
+    .md-table td:first-child, .md-table td:last-child { white-space: nowrap; }
     .followup-row {
       display: flex;
       flex-wrap: wrap;
@@ -406,21 +406,21 @@
       <h2>Bạn cần tư vấn phần cứng hay build PC nào hôm nay?</h2>
       <p>Hỏi chi tiết các dòng sản phẩm, hướng dẫn build cấu hình tương thích 100%, so sánh thông số, hoặc gửi ảnh chụp tem nhãn linh kiện.</p>
       <div class="starter-grid">
-        <button type="button" class="starter-btn" onclick="useStarter('RTX 5090 có mấy loại và khác nhau thế nào?')">
-          <strong>Tổng hợp biến thể GPU</strong>
-          RTX 5090 có mấy loại và khác nhau thế nào?
+        <button type="button" class="starter-btn" onclick="useStarter('Có mấy loại RTX 3060 và giá tham khảo từng dòng?')">
+          <strong>Tổng hợp &amp; Lọc biến thể</strong>
+          Có mấy loại RTX 3060 và giá tham khảo từng dòng?
         </button>
-        <button type="button" class="starter-btn" onclick="useStarter('Phân bổ ngân sách thế nào và cách build một máy PC chuẩn với RTX 3060?')">
-          <strong>Ngân sách &amp; Build PC</strong>
-          Phân bổ ngân sách thế nào và build PC RTX 3060?
+        <button type="button" class="starter-btn" onclick="useStarter('Tui có sẵn 1 con RTX 3060 muốn build thành 1 cái PC chơi game tầm 10 triệu')">
+          <strong>Build PC từ GPU có sẵn</strong>
+          Có sẵn 1 con RTX 3060, build PC chơi game tầm 10 triệu
+        </button>
+        <button type="button" class="starter-btn" onclick="useStarter('Đề xuất 1 cấu hình khoảng 10 tr và giá tiền cho từng linh kiện')">
+          <strong>Tư vấn cấu hình theo ngân sách</strong>
+          Đề xuất 1 cấu hình khoảng 10 tr kèm giá từng linh kiện
         </button>
         <button type="button" class="starter-btn" onclick="useStarter('Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?')">
-          <strong>Sửa lỗi Khởi động</strong>
+          <strong>Chẩn đoán &amp; Sửa lỗi PC</strong>
           Bật máy quạt quay nhưng không lên hình kiểm tra gì?
-        </button>
-        <button type="button" class="starter-btn" onclick="useStarter('Nên dùng tản nhiệt khí hay tản nhiệt nước AIO và lắp quạt vỏ case theo hướng nào?')">
-          <strong>Tản nhiệt &amp; Luồng gió</strong>
-          Tản khí hay AIO &amp; lắp quạt case hướng nào?
         </button>
       </div>
     </div>
@@ -451,6 +451,7 @@
       let listMode = null; // "ul" | "ol"
       const fmtInline = (s) => s
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*]+)\*/g, "<em>$1</em>")
         .replace(/`([^`]+)`/g, "<code>$1</code>");
       const closeList = () => {
         if (listMode) { html += `</${listMode}>`; listMode = null; }
