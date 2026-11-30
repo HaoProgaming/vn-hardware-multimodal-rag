@@ -20,6 +20,7 @@ from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import socket
 from typing import Any
 
 from src.app.auth import AdminAuthManager
@@ -270,24 +271,75 @@ def create_standalone_server(
     return server, service, auth
 
 
+def detect_lan_ipv4_addresses() -> list[str]:
+    """Detects reachable non-loopback LAN IPv4 addresses for phone/laptop Wi-Fi access."""
+    found: list[str] = []
+    # 1) Primary default-route interface IP via UDP connect probe (no packets sent)
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.connect(("8.8.8.8", 80))
+            primary_ip = str(sock.getsockname()[0])
+            if primary_ip and not primary_ip.startswith("127."):
+                found.append(primary_ip)
+        finally:
+            sock.close()
+    except OSError:
+        pass
+    # 2) Hostname addresses filtered to local LAN ranges
+    try:
+        _, _, ip_list = socket.gethostbyname_ex(socket.gethostname())
+        for ip in ip_list:
+            if (
+                ip
+                and not ip.startswith(("127.", "169.254."))
+                and ip not in found
+                and ":" not in ip
+            ):
+                found.append(ip)
+    except OSError:
+        pass
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Dual-Web Server: Public Q&A Chatbot (/) + Authenticated Admin Portal (/admin)"
     )
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument(
+        "--lan",
+        action="store_true",
+        help="Bind to 0.0.0.0 so phones and other laptops on the same Wi-Fi/LAN can connect.",
+    )
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--mode", choices=("local_verify", "live_engine"), default="local_verify")
     parser.add_argument("--portal", choices=("all", "chat", "admin"), default="all")
     args = parser.parse_args()
 
+    bind_host = "0.0.0.0" if args.lan else args.host
     server, service, auth = create_standalone_server(
-        host=args.host, port=args.port, mode=args.mode, portal=args.portal
+        host=bind_host, port=args.port, mode=args.mode, portal=args.portal
     )
-    if args.portal in ("all", "chat"):
-        print(f"[Web 1 - Chatbot] Public Q&A UI -> http://{args.host}:{args.port}/")
-    if args.portal in ("all", "admin"):
-        adm_url = f"http://{args.host}:{args.port}/" if args.portal == "admin" else f"http://{args.host}:{args.port}/admin"
-        print(f"[Web 2 - Admin]   Technical & Visualization Portal -> {adm_url} (user={auth.username})")
+    lan_ips = detect_lan_ipv4_addresses() if bind_host == "0.0.0.0" else []
+    display_hosts = ["127.0.0.1"] + lan_ips if bind_host == "0.0.0.0" else [bind_host]
+
+    print("=" * 68)
+    print(f"Hardware Multimodal RAG Server running (bind={bind_host}:{args.port}, mode={args.mode})")
+    for h in display_hosts:
+        tag = "Local PC" if h in ("127.0.0.1", "localhost") else "Phone / LAN"
+        if args.portal in ("all", "chat"):
+            print(f"  [{tag:11s}] Web 1 (Chatbot) -> http://{h}:{args.port}/")
+        if args.portal in ("all", "admin"):
+            adm_url = f"http://{h}:{args.port}/" if args.portal == "admin" else f"http://{h}:{args.port}/admin"
+            print(f"  [{tag:11s}] Web 2 (Admin)   -> {adm_url} (user={auth.username})")
+    if bind_host == "0.0.0.0":
+        print(
+            f"  [Firewall   ] If phone cannot connect, run PowerShell as Administrator:\n"
+            f"                New-NetFirewallRule -DisplayName \"HardwareRAG-Web-{args.port}\" "
+            f"-Direction Inbound -Protocol TCP -LocalPort {args.port} -Action Allow"
+        )
+    print("=" * 68)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

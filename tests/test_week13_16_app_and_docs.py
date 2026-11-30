@@ -292,7 +292,7 @@ class TestSmartHardwareAdvisor(unittest.TestCase):
                 self.assertIn(part_lbl, rbuild_how["answer"])
 
             # 3. High-end RTX 5090 PC build verifies high wattage PSU (>= 1000W)
-            rbuild_5090 = svc.public_chat(query_text="tư vấn build PC chơi game RTX 5090")
+            rbuild_5090 = svc.public_chat(query_text="tư vấn build PC chơi game 4K RTX 5090, ưu tiên Intel, chốt luôn")
             self.assertIn("RTX 5090", rbuild_5090["answer"])
             self.assertIn("12V-2x6", rbuild_5090["answer"])
 
@@ -364,20 +364,34 @@ class TestExpertHardwarePlaybook(unittest.TestCase):
 
 class TestConversationalBudgetAndMemory(unittest.TestCase):
     def test_budget_10tr_owned_3060_and_multi_turn_typo_followup(self) -> None:
-        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None)
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
         try:
-            # 1. Exact 10tr budget build with per-component VND prices & realistic guidance
-            b10 = svc.public_chat(
+            # 1. Exact 10tr budget build asks missing criteria first, then Turn 2 outputs full 8-part build
+            b10_ask = svc.public_chat(
                 query_text="đề xuất 1 cấu hình khoảng 10 tr và giá tiền cho từng linh kiện",
+                session_id="u-budget-10",
+            )
+            self.assertIn("hỏi thêm", b10_ask["answer"].lower())
+            self.assertIn("10 triệu", b10_ask["answer"])
+
+            b10 = svc.public_chat(
+                query_text="Văn phòng + LOL Full HD, ưu tiên AMD, mua mới 100%, chốt luôn",
                 session_id="u-budget-10",
             )
             self.assertIn("Giá tham khảo", b10["answer"])
             self.assertIn("Tổng chi phí dự kiến cần mua", b10["answer"])
             self.assertIn("5/5 Đạt", b10["answer"])
 
-            # 2. Owned RTX 3060 without budget AND with 10tr budget
-            o1 = svc.public_chat(
+            # 2. Owned RTX 3060 asks clarifying questions first -> Turn 2 builds with 0đ GPU!
+            o1_ask = svc.public_chat(
                 query_text="h tui có 1 con 3060 muốn build thành 1 cái pc để chơi game",
+                session_id="u-owned-3060-a",
+            )
+            self.assertIn("RTX 3060", o1_ask["answer"])
+            self.assertIn("hỏi thêm", o1_ask["answer"].lower())
+
+            o1 = svc.public_chat(
+                query_text="Chơi Valorant Full HD, thích Intel, chốt luôn",
                 session_id="u-owned-3060-a",
             )
             self.assertIn("0 đ (Đã có sẵn)", o1["answer"])
@@ -392,7 +406,7 @@ class TestConversationalBudgetAndMemory(unittest.TestCase):
             self.assertIn("Tổng chi phí dự kiến cần mua", o1_b["answer"])
 
             o2 = svc.public_chat(
-                query_text="h tui có sẵn 1 con 3060 muốn build PC chơi game tầm 10tr",
+                query_text="h tui có sẵn 1 con 3060 muốn build PC chơi game Full HD tầm 10tr Intel, chốt luôn",
                 session_id="u-owned-3060-b",
             )
             self.assertIn("0 đ (Đã có sẵn)", o2["answer"])
@@ -426,7 +440,7 @@ class TestConversationalBudgetAndMemory(unittest.TestCase):
 
 class TestMultimodalSttAndBudgetAccuracy(unittest.TestCase):
     def test_blur_sharp_contradiction_stt_and_budget_convergence(self) -> None:
-        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None)
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
         try:
             # 1. Blurry PCB image refuses & offers photography suggestions
             blur_p = PROJECT_ROOT / "data/train_val_router/images/blur_pcb_000.png"
@@ -457,19 +471,24 @@ class TestMultimodalSttAndBudgetAccuracy(unittest.TestCase):
             self.assertIn("Arc B580", r_fu["answer"])
             self.assertIn("5/5 Đạt", r_fu["answer"])
 
-            # 3. Spoken Vietnamese-English code-switching normalizes & routes properly
-            r_stt = svc.public_chat(
+            # 3. Spoken Vietnamese-English code-switching normalizes & routes properly (2-turn confirm)
+            r_stt_ask = svc.public_chat(
                 query_text="bêu một bộ máy tầm hai mươi triệu chơi game hai ka",
+                session_id="stt-20",
+            )
+            self.assertIn("2K", r_stt_ask["answer"])
+            r_stt = svc.public_chat(
+                query_text="Ưu tiên Intel, chốt luôn",
                 session_id="stt-20",
             )
             self.assertIn("5/5 Đạt", r_stt["answer"])
             self.assertNotIn("GTX", r_stt["answer"])
 
-            # 4. Budget convergence 15tr, 20tr, 25tr, 35tr, 50tr (modern non-GTX GPUs & accurate VND target)
+            # 4. Budget convergence 10tr, 15tr, 20tr, 25tr, 35tr, 50tr (modern non-GTX GPUs & accurate VND target)
             import re
-            for target_m in (15, 20, 25, 35, 50):
+            for target_m in (10, 15, 20, 25, 35, 50):
                 res = svc.public_chat(
-                    query_text=f"tư vấn build cấu hình PC chơi game tầm {target_m}tr",
+                    query_text=f"tư vấn build cấu hình PC chơi game tầm {target_m}tr, chốt luôn",
                     session_id=f"conv-{target_m}",
                 )
                 ans = res["answer"]
@@ -482,6 +501,113 @@ class TestMultimodalSttAndBudgetAccuracy(unittest.TestCase):
                     target_m * 1_000_000 * 1.12,
                     f"{target_m}tr exceeded +12% cap: {total_vnd}",
                 )
+        finally:
+            svc.close()
+
+
+class TestScreenshotReplaysAndGuidedBuild(unittest.TestCase):
+    def test_screenshot_scenarios_and_ask_back_intake(self) -> None:
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        try:
+            # Replay Screenshot 1 + 2: ALWAYS ask clarifying questions first even with 3060 + 10tr!
+            s1_ask = svc.public_chat(
+                query_text="Tui có sẵn 1 con RTX 3060 muốn build thành 1 cái PC chơi game tầm 10 triệu",
+                session_id="scr-12",
+            )
+            self.assertIn("RTX 3060", s1_ask["answer"])
+            self.assertIn("10 triệu", s1_ask["answer"])
+            self.assertIn("hỏi thêm", s1_ask["answer"].lower())
+
+            s1 = svc.public_chat(
+                query_text="Chơi Valorant Full HD, ưu tiên Intel, chốt luôn",
+                session_id="scr-12",
+            )
+            self.assertIn("2x8GB", s1["answer"])  # Dual-Channel RAM priority
+            self.assertIn("0 đ (Đã có sẵn)", s1["answer"])
+
+            s2 = svc.public_chat(query_text="chắc k ba ram mắc mà", session_id="scr-12")
+            self.assertIn("DDR4", s2["answer"])
+            self.assertIn("DDR5", s2["answer"])
+            self.assertNotIn("hình ảnh", s2["answer"].lower())
+            self.assertNotIn("3 dòng RAM", s2["answer"])
+
+            # Replay Screenshot 3: underspecified build with "buid" typo -> ask criteria first!
+            s3_1 = svc.public_chat(
+                query_text="cho tôi giá buid đầy đủ một bộ pc để phục vụ đầy đủ việc văn phòng và chơi game giải trí",
+                session_id="scr-3",
+            )
+            self.assertIn("hỏi thêm", s3_1["answer"].lower())
+            self.assertIn("Ngân sách", s3_1["answer"])
+
+            s3_2 = svc.public_chat(query_text="giá nhiêu", session_id="scr-3")
+            self.assertIn("10", s3_2["answer"])
+            self.assertIn("15 triệu", s3_2["answer"])
+            self.assertNotIn("$", s3_2["answer"])
+            self.assertNotIn("Montech", s3_2["answer"])
+
+            s3_3 = svc.public_chat(query_text="tầm 15 triệu, mua mới hết", session_id="scr-3")
+            self.assertIn("5/5 Đạt", s3_3["answer"])
+            self.assertIn("2x8GB", s3_3["answer"])
+
+            s3_4 = svc.public_chat(query_text="giá nhiêu", session_id="scr-3")
+            self.assertIn("Tổng chi phí dự kiến cần mua", s3_4["answer"])
+            self.assertNotIn("$", s3_4["answer"])
+        finally:
+            svc.close()
+
+
+class TestPricingWebSearchAndLan(unittest.TestCase):
+    def test_2026_prices_mocked_web_search_and_lan_ip(self) -> None:
+        from src.app.standalone_server import detect_lan_ipv4_addresses
+        from src.app.web_search import WebSearchResult
+
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=True)
+        try:
+            # 1. Verify recalibrated 2026 Vietnamese retail prices
+            d5_5200 = svc.advisor.catalog.by_sku["cmk532gbg2x5200cl40-13"]
+            self.assertEqual(d5_5200.speed_mhz, 5200)
+            self.assertGreaterEqual(d5_5200.est_price_vnd, 3_200_000)
+            d4_dual = svc.advisor.catalog.by_sku["cmk16gbg2x3200cl16-02"]
+            self.assertEqual(d4_dual.est_price_vnd, 1_450_000)
+
+            # 2. Mock web searcher for unknown hardware & live price verification
+            class _FakeWebSearcher:
+                def __init__(self) -> None:
+                    self.calls: list[str] = []
+
+                def search_hardware_vietnam(self, query: str, price_focus: bool = False, max_results: int | None = None):
+                    self.calls.append(query)
+                    return [
+                        WebSearchResult(
+                            title="Giá RAM DDR5 32GB 6000MHz chính hãng tại GearVN",
+                            url="https://gearvn.com/collections/ram-ddr5-32gb",
+                            snippet="Kit RAM DDR5 32GB (2x16GB) 5200-6000MHz giá từ 3.350.000đ đến 4.500.000đ.",
+                            domain="gearvn.com",
+                        )
+                    ]
+
+                @staticmethod
+                def format_results_markdown(results, header="### Kết quả"):
+                    return header + "\n1. **[" + results[0].title + "](" + results[0].url + ")**\n   " + results[0].snippet
+
+            fake_ws = _FakeWebSearcher()
+            svc.advisor.web_searcher = fake_ws
+
+            # 2a. Unknown hardware query triggers live web search instead of hallucinating
+            r_unk = svc.public_chat(query_text="Card đồ họa RTX 6090 Titan giá bao nhiêu?", session_id="ws-1")
+            self.assertIn("https://gearvn.com/collections/ram-ddr5-32gb", r_unk["answer"])
+            self.assertEqual(len(fake_ws.calls), 1)
+
+            # 2b. Explicit non-hardware OOD MUST NOT trigger web search and still refuses strictly
+            r_ood = svc.public_chat(query_text="Cách nấu phở bò ngon nhất?", session_id="ws-2")
+            self.assertIn("chưa có thông tin chính xác", r_ood["answer"].lower())
+            self.assertEqual(len(fake_ws.calls), 1)
+
+            # 2c. LAN IP helper returns reachable non-loopback IPv4 strings safely
+            lan_ips = detect_lan_ipv4_addresses()
+            self.assertIsInstance(lan_ips, list)
+            for ip in lan_ips:
+                self.assertFalse(ip.startswith("127."))
         finally:
             svc.close()
 

@@ -79,7 +79,7 @@ _PHONETIC_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     (r"\bhai\s+mươi\s+triệu\b", "20 triệu"),
     (r"\bmười\s+lăm\s+triệu\b", "15 triệu"),
     (r"\bmười\s+triệu\b", "10 triệu"),
-    (r"\b(?:bêu|biu|buil)\b", "build"),
+    (r"\b(?:bêu|biu|buil|buid|biuld|buld)\b", "build"),
     (r"\bgờ\s+pê\s+u\b", "GPU"),
     (r"\bsê\s+pê\s+u\b", "CPU"),
     (r"\bhai\s+ka\b", "2K"),

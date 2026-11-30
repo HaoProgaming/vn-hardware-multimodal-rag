@@ -24,6 +24,7 @@
       background: var(--bg);
       color: var(--text);
       height: 100vh;
+      height: 100dvh;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -73,6 +74,7 @@
     .chat-container {
       flex: 1;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       padding: 24px 16px 14px;
       display: flex;
       flex-direction: column;
@@ -215,10 +217,11 @@
     }
     .md-table-wrap { width: 100%; overflow-x: auto; margin: 8px 0 10px; border-radius: 10px; border: 1px solid var(--border); }
     .md-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    .md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+    .md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; word-break: normal; overflow-wrap: break-word; }
     .md-table tr:last-child td { border-bottom: none; }
     .md-table th { background: var(--surface-soft); font-weight: 600; color: #1e293b; white-space: nowrap; }
     .md-table td:first-child, .md-table td:last-child { white-space: nowrap; }
+    .md-table code { white-space: nowrap; word-break: normal; }
     .followup-row {
       display: flex;
       flex-wrap: wrap;
@@ -271,7 +274,7 @@
       40% { transform: scale(1.05); opacity: 1; }
     }
     .composer-wrap {
-      padding: 10px 16px 18px;
+      padding: 10px 16px max(18px, env(safe-area-inset-bottom));
       display: flex;
       justify-content: center;
       flex-shrink: 0;
@@ -358,6 +361,32 @@
     .send-btn:hover { background: var(--accent-hover); }
     .send-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .composer-hint { font-size: 0.72rem; color: var(--muted); padding: 0 4px; display: flex; justify-content: space-between; }
+    .md-link { color: #1d4ed8; font-weight: 600; text-decoration: underline; word-break: break-word; }
+    .md-link:hover { color: #1e3a8a; }
+    @media (max-width: 640px) {
+      header { padding: 10px 12px; gap: 8px; }
+      .logo { width: 32px; height: 32px; font-size: 0.82rem; border-radius: 9px; }
+      .brand h1 { font-size: 0.92rem; }
+      .brand p { display: none; }
+      .btn-ghost { padding: 6px 10px; font-size: 0.78rem; }
+      .chat-container { padding: 12px 10px 10px; }
+      .welcome { padding: 20px 16px; border-radius: 14px; }
+      .welcome h2 { font-size: 1.1rem; }
+      .msg-col { max-width: 94%; }
+      .bubble { padding: 11px 13px; font-size: 0.9rem; }
+      .md-table-wrap { max-width: 100%; -webkit-overflow-scrolling: touch; }
+      .followup-chip { font-size: 0.8rem; padding: 7px 12px; text-align: left; }
+      .composer-wrap { padding: 8px 10px max(12px, env(safe-area-inset-bottom)); }
+      .composer-card { padding: 8px 10px; border-radius: 14px; }
+      textarea { font-size: 16px; }
+      .icon-btn { width: 38px; height: 38px; }
+      .send-btn { height: 38px; padding: 0 14px; }
+      .composer-hint { display: none; }
+    }
+    @media (max-width: 480px) {
+      .avatar { display: none; }
+      .msg-col { max-width: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -450,6 +479,7 @@
       let html = "";
       let listMode = null; // "ul" | "ol"
       const fmtInline = (s) => s
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a class="md-link" href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(/\*([^*]+)\*/g, "<em>$1</em>")
         .replace(/`([^`]+)`/g, "<code>$1</code>");

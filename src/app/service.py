@@ -107,10 +107,12 @@ class MultimodalAssistantService:
         hardware_profile_name: str | None = None,
         use_hf_retriever: bool = False,
         telemetry_path: Path | str | None = "experiments/app_telemetry.jsonl",
+        enable_web_search: bool = True,
     ) -> None:
         self.mode = mode
         self.hardware_profile = detect_hardware_profile(hardware_profile_name)
         self.use_hf_retriever = use_hf_retriever
+        self.enable_web_search = bool(enable_web_search)
         self._lock = threading.Lock()
 
         t_path = (
@@ -140,7 +142,10 @@ class MultimodalAssistantService:
                 use_hf_retriever=self.use_hf_retriever,
             )
         }
-        self.advisor = SmartHardwareAdvisor(retriever=self.retriever)
+        self.advisor = SmartHardwareAdvisor(
+            retriever=self.retriever,
+            enable_web_search=self.enable_web_search,
+        )
 
     def _get_pipeline(self, variant: str) -> Any:
         key = variant.upper()
