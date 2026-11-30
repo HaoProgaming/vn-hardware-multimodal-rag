@@ -839,6 +839,39 @@ class TestGolden40InteractiveSuite(unittest.TestCase):
             self.assertEqual(r_gold["citations"], [])
             self.assertEqual(r_gold["route_state"], "BLURRY_OR_IRRELEVANT")
 
+            # 6b. Full 1,650-product pricing coverage & screenshot price replay ("giá mà" / "giá của 5050")
+            self.assertEqual(len(svc.advisor.catalog.products), 1650)
+            for prod in svc.advisor.catalog.products:
+                self.assertGreaterEqual(prod.est_price_vnd, 250_000, f"Unpriced product: {prod.doc_id}")
+
+            r_5050 = svc.chat(query_text="RTX 5050 có TDP bao nhiêu W?", session_id="g4-5050")
+            self.assertIn("RTX 5050", r_5050["answer"])
+            r_5050_fu = svc.chat(query_text="giá mà", session_id="g4-5050")
+            self.assertIn("RTX 5050", r_5050_fu["answer"])
+            self.assertIn("đ", r_5050_fu["answer"])
+            self.assertNotIn("1660 Ti", r_5050_fu["answer"])
+            self.assertNotIn("là 130W", r_5050_fu["answer"])
+            r_5050_dir = svc.chat(query_text="giá của 5050", session_id="g4-5050")
+            self.assertIn("RTX 5050", r_5050_dir["answer"])
+            self.assertIn("6.750.000", r_5050_dir["answer"])
+            self.assertNotIn("là 130W", r_5050_dir["answer"])
+
+            r_cpu_p = svc.public_chat(query_text="giá i5-14400F bao nhiêu?")
+            self.assertIn("14400F", r_cpu_p["answer"])
+            self.assertIn("4.950.000", r_cpu_p["answer"])
+
+            r_ssd_p = svc.public_chat(query_text="giá SSD Samsung 990 PRO")
+            self.assertIn("990 PRO", r_ssd_p["answer"])
+            self.assertIn("đ", r_ssd_p["answer"])
+
+            r_psu_p = svc.public_chat(query_text="giá nguồn 850W")
+            self.assertIn("850W", r_psu_p["answer"])
+            self.assertIn("đ", r_psu_p["answer"])
+
+            r_miss_p = svc.public_chat(query_text="giá RTX 6090 bao nhiêu?")
+            self.assertIn("chưa có sản phẩm khớp", r_miss_p["answer"].lower())
+            self.assertEqual(r_miss_p["citations"], [])
+
             blur_p = PROJECT_ROOT / "data/train_val_router/images/blur_pcb_000.png"
             self.assertIn("hơi mờ", svc.public_chat(query_text="card gì đây", image_bytes=blur_p.read_bytes(), image_filename="blur_pcb_000.png")["answer"])
             g4 = [

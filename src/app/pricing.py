@@ -93,7 +93,7 @@ def estimate_price_vnd(prod: Any) -> int:
             "RTX 3070": 9_900_000,
             "RTX 3060 TI": 8_900_000,
             "RTX 3060": 7_900_000,
-            "RTX 3050": 4_800_000,
+            "RTX 3050": 4_200_000 if int(getattr(prod, "vram_gb", 8)) <= 6 else 4_800_000,
             "GTX 1660 TI": 4_900_000,
             "GTX 1660 SUPER": 4_700_000,
             "GTX 1660": 4_300_000,
@@ -106,11 +106,16 @@ def estimate_price_vnd(prod: Any) -> int:
             "RX 7900 GRE": 14_500_000,
             "RX 7800 XT": 14_200_000,
             "RX 7700 XT": 11_600_000,
+            "RX 7600 XT": 8_900_000,
             "RX 7600": 7_500_000,
             "RX 6700 XT": 8_200_000,
+            "RX 6650 XT": 6_200_000,
             "RX 6600": 5_200_000,
             "ARC B580": 7_600_000,
             "ARC B570": 6_400_000,
+            "ARC A770": 7_900_000,
+            "ARC A750": 5_400_000,
+            "ARC A580": 4_600_000,
             "RTX 4080": 28_500_000,
         }
         base = base_map.get(series)
@@ -120,38 +125,117 @@ def estimate_price_vnd(prod: Any) -> int:
         return _round_50k(base * mult)
 
     if cat == "CPU":
-        # Specific model families in 2026 Vietnamese retail market
-        if "9950x3d" in name_low:
-            base = 18_500_000
-        elif "285k" in name_low:
-            base = 13_800_000
-        elif "9950x" in name_low or "9900x3d" in name_low or "14900k" in name_low:
-            base = 14_900_000
-        elif "9800x3d" in name_low:
-            base = 13_200_000
-        elif "265k" in name_low:
-            base = 9_200_000
-        elif "14700k" in name_low or "7800x3d" in name_low:
-            base = 10_200_000
-        elif "245k" in name_low:
-            base = 6_800_000
-        elif "9700x" in name_low or "14600k" in name_low:
-            base = 7_600_000
-        elif "ultra 5 225" in name_low or "9600x" in name_low or "9600" in name_low or "235" in name_low or "14400" in name_low or "13400" in name_low or re.search(r"\b14500\b", name_low):
-            base = 4_950_000
-        elif "ultra 3 205" in name_low or "9500f" in name_low or "120f" in name_low or "12600" in name_low:
-            base = 3_950_000
-        elif "5600gt" in name_low:
-            base = 3_400_000
-        elif "5600g" in name_low or "5600x" in name_low or "12400" in name_low or "12490" in name_low:
-            base = 2_950_000
-        elif "5500gt" in name_low or "5500" in name_low or "3600" in name_low or "12100" in name_low:
-            base = 2_250_000
-        elif "4600g" in name_low or re.search(r"\b4500\b", name_low) or "5300g" in name_low:
-            base = 2_150_000
-        elif "4100" in name_low or "3200g" in name_low or "athlon" in name_low or "i3" in name_low:
-            base = 1_750_000
-        else:
+        # Specific model families in 2026 Vietnamese retail market (ordered most-specific first)
+        cpu_price_table: tuple[tuple[str, int], ...] = (
+            # Threadripper PRO / Threadripper / EPYC Workstation & Server
+            (r"\b7995wx\b", 245_000_000),
+            (r"\b7985wx\b", 180_000_000),
+            (r"\b7975wx\b", 98_000_000),
+            (r"\b7980x\b", 128_000_000),
+            (r"\b7970x\b", 65_000_000),
+            (r"\b7960x\b", 39_000_000),
+            (r"\b4564p\b", 17_500_000),
+            (r"\b4464p\b", 11_500_000),
+            (r"\b4344p\b", 8_200_000),
+            (r"\b4244p\b", 6_200_000),
+            # Flagship Ryzen 9 & Intel Core Ultra 9 / i9
+            (r"\b9950x3d\b", 18_500_000),
+            (r"\b9950x\b", 15_900_000),
+            (r"\b9900x3d\b", 14_900_000),
+            (r"\b9900x\b", 11_900_000),
+            (r"\b7950x3d\b", 16_200_000),
+            (r"\b7950x\b", 13_500_000),
+            (r"\b7900x3d\b", 12_800_000),
+            (r"\b7900x\b", 10_200_000),
+            (r"\b7900\b", 9_600_000),
+            (r"\b5950x\b", 9_200_000),
+            (r"\b5900xt?\b", 7_200_000),
+            (r"\b285k\b", 13_800_000),
+            (r"\b285[t]?\b", 13_200_000),
+            (r"\b14900ks\b", 17_900_000),
+            (r"\b14900k[f]?\b", 14_900_000),
+            (r"\b14900[f]?\b", 13_900_000),
+            (r"\b13900k[f]?\b", 12_200_000),
+            (r"\b12900k\b", 9_800_000),
+            # Ryzen 7 & Core Ultra 7 / i7
+            (r"\b9800x3d\b", 13_200_000),
+            (r"\b7800x3d\b", 10_200_000),
+            (r"\b5800x3d\b", 8_200_000),
+            (r"\b5700x3d\b", 5_400_000),
+            (r"\b9700x\b", 7_600_000),
+            (r"\b7700x\b", 7_800_000),
+            (r"\b7700\b", 6_800_000),
+            (r"\b8700g\b", 7_200_000),
+            (r"\b8700f\b", 5_800_000),
+            (r"\b5800xt?\b", 5_200_000),
+            (r"\b5700x\b", 4_200_000),
+            (r"\b5700g?\b", 3_950_000),
+            (r"\b265k[f]?\b", 9_200_000),
+            (r"\b265[ft]?\b", 8_800_000),
+            (r"\b14790f\b", 9_200_000),
+            (r"\b14700k[f]?\b", 10_200_000),
+            (r"\b14700[f]?\b", 9_500_000),
+            (r"\b13700k[f]?\b", 8_400_000),
+            (r"\b13700[f]?\b", 8_100_000),
+            (r"\b12700k[f]?\b", 6_900_000),
+            (r"\b12700[f]?\b", 6_600_000),
+            # Ryzen 5 & Core Ultra 5 / i5
+            (r"\b7600x3d\b", 7_900_000),
+            (r"\b9600x\b", 6_400_000),
+            (r"\b9600\b", 5_800_000),
+            (r"\b9500f\b", 4_600_000),
+            (r"\b7600x\b", 5_200_000),
+            (r"\b7600\b", 4_750_000),
+            (r"\b8600g\b", 5_200_000),
+            (r"\b8500g\b", 4_200_000),
+            (r"\b7500f\b", 3_850_000),
+            (r"\b8400f\b", 3_500_000),
+            (r"\b7400f\b", 3_450_000),
+            (r"\b5600x3d\b", 5_200_000),
+            (r"\b5500x3d\b", 4_200_000),
+            (r"\b5600gt\b", 3_400_000),
+            (r"\b5600g\b", 3_250_000),
+            (r"\b5600(?:xt|x|t)?\b", 2_850_000),
+            (r"\b5500gt\b", 2_650_000),
+            (r"\b5500\b", 2_250_000),
+            (r"\b4600g\b", 2_350_000),
+            (r"\b4500\b", 2_150_000),
+            (r"\b3600\b", 2_250_000),
+            (r"\b3400g\b", 2_150_000),
+            (r"\b245k[f]?\b", 6_800_000),
+            (r"\b245\b", 6_500_000),
+            (r"\b235[f]?\b", 5_200_000),
+            (r"\b225[ft]?\b", 4_950_000),
+            (r"\b14600k[f]?\b", 7_600_000),
+            (r"\b14500\b", 4_950_000),
+            (r"\b14490f\b", 4_650_000),
+            (r"\b14400[f]?\b", 4_950_000),
+            (r"\b13600k[f]?\b", 6_900_000),
+            (r"\b13600\b", 6_600_000),
+            (r"\b13500\b", 5_600_000),
+            (r"\b13490f\b", 4_250_000),
+            (r"\b13400[f]?\b", 4_450_000),
+            (r"\b12600k[f]?\b", 4_550_000),
+            (r"\b12490f\b", 2_950_000),
+            (r"\b12400[f]?\b", 2_950_000),
+            (r"\b120f\b", 3_950_000),
+            # Entry Core Ultra 3 / i3 / Ryzen 3 / Athlon
+            (r"\b205\b", 3_950_000),
+            (r"\b8300g\b", 2_950_000),
+            (r"\b5300g\b", 2_150_000),
+            (r"\b14100[f]?\b", 2_950_000),
+            (r"\b13100[f]?\b", 2_650_000),
+            (r"\b12100[f]?\b", 2_250_000),
+            (r"\b4100\b", 1_750_000),
+            (r"\b3200g\b", 1_850_000),
+            (r"\b3000g\b|\bathlon\b", 1_350_000),
+        )
+        base: int | None = None
+        for pat, price_val in cpu_price_table:
+            if re.search(pat, name_low):
+                base = price_val
+                break
+        if base is None:
             tier = int(getattr(prod, "tier_score", 1))
             base = {3: 13_800_000, 2: 8_500_000, 1: 4_500_000}.get(tier, 3_400_000)
         return _round_50k(base)
