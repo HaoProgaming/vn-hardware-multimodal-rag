@@ -342,10 +342,16 @@ class MultimodalAssistantService:
 
             variant = system_variant.upper() if system_variant else "P"
             suggestions: list[str] = []
+            standalone_query = effective_query
+            was_rewritten = False
             with self._lock:
                 pipe = self._get_pipeline(variant)
                 advisor_res: dict[str, Any] | None = None
                 if variant == "P" and img_path is None:
+                    standalone_query, was_rewritten = self.advisor.memory.rewrite_query_if_needed(
+                        session_id or "default",
+                        effective_query,
+                    )
                     llm_fn = None
                     if self.mode == "live_engine":
                         def _call_fast_llm(sys_p: str, usr_p: str, max_tok: int) -> str:
@@ -366,7 +372,7 @@ class MultimodalAssistantService:
                                 raise
                         llm_fn = _call_fast_llm
                     advisor_res = self.advisor.try_handle(
-                        query_text=effective_query,
+                        query_text=standalone_query,
                         session_id=session_id or "default",
                         mode=self.mode,
                         llm_callable=llm_fn,
@@ -377,7 +383,7 @@ class MultimodalAssistantService:
                     suggestions = list(result.get("suggestions", []))
                 else:
                     try:
-                        result = pipe.run_query(query_text=effective_query, image_path=img_path)
+                        result = pipe.run_query(query_text=standalone_query, image_path=img_path)
                     except RuntimeError as exc:
                         if "out of memory" not in str(exc).lower() or not hasattr(pipe, "mode"):
                             raise
@@ -388,7 +394,7 @@ class MultimodalAssistantService:
                         prev_mode = pipe.mode
                         pipe.mode = "local_verify"
                         try:
-                            result = pipe.run_query(query_text=effective_query, image_path=img_path)
+                            result = pipe.run_query(query_text=standalone_query, image_path=img_path)
                         finally:
                             pipe.mode = prev_mode
                     # Rescue sharp hardware photos whose casual caption ("cái này là gì?") tripped text OOD router
@@ -408,7 +414,7 @@ class MultimodalAssistantService:
                     if variant == "P":
                         if img_path is None:
                             suggestions = self.advisor.postprocess_standard_rag(
-                                effective_query,
+                                standalone_query,
                                 session_id or "default",
                                 result,
                             )
@@ -419,21 +425,51 @@ class MultimodalAssistantService:
                                 result,
                             )
 
-            citations = [
-                {
-                    "rank": trace.get("final_rank", idx + 1),
-                    "doc_id": trace.get("doc_id"),
-                    "product_name": trace.get("product_name"),
-                    "sku": trace.get("sku"),
-                    "category": trace.get("category"),
-                    "brand": trace.get("brand"),
-                    "rerank_score": trace.get("rerank_score"),
-                    "excerpt": text[:650],
-                }
-                for idx, (trace, text) in enumerate(
-                    zip(result.get("retrieved_trace", []), result.get("retrieved_texts", []))
-                )
-            ]
+            citations = (
+                []
+                if "chưa có thông tin chính xác" in str(result.get("answer", "")).lower()
+                else [
+                    {
+                        "rank": trace.get("final_rank", idx + 1),
+                        "doc_id": trace.get("doc_id"),
+                        "product_name": trace.get("product_name"),
+                        "sku": trace.get("sku"),
+                        "category": trace.get("category"),
+                        "brand": trace.get("brand"),
+                        "rerank_score": trace.get("rerank_score"),
+                        "excerpt": text[:650],
+                    }
+                    for idx, (trace, text) in enumerate(
+                        zip(result.get("retrieved_trace", []), result.get("retrieved_texts", []))
+                    )
+                ]
+            )
+
+            scores = [float(c["rerank_score"]) for c in citations if c.get("rerank_score") is not None]
+            top_rerank = round(max(scores), 4) if scores else None
+            ctx_tokens = sum(len(str(t).split()) for t in result.get("retrieved_texts", []))
+            mname = str(result.get("model_name") or "")
+            if "web_search" in mname or "Kết quả tra cứu" in str(result.get("answer", "")):
+                ctx_source = "web_search"
+            elif "chưa có thông tin chính xác" in str(result.get("answer", "")).lower():
+                ctx_source = "refusal"
+            elif advisor_res is not None:
+                ctx_source = "smart_advisor"
+            else:
+                ctx_source = "hybrid_rag"
+
+            debug_trace = {
+                "raw_query": effective_query,
+                "rewritten_query": standalone_query,
+                "query_rewritten": was_rewritten,
+                "route_state": result.get("route_state") or "BASELINE",
+                "router_confidence": result.get("router_confidence"),
+                "context_source": ctx_source,
+                "top_rerank_score": top_rerank,
+                "approx_context_tokens": ctx_tokens,
+                "model_name": result.get("model_name"),
+                "answer_preview": str(result.get("answer", ""))[:180],
+            }
 
             payload = {
                 "session_id": session_id or "default",
@@ -451,6 +487,7 @@ class MultimodalAssistantService:
                 "latency_vram": result["latency_vram"],
                 "model_name": result.get("model_name"),
                 "hardware_profile": self.hardware_profile.get("profile_name"),
+                "debug_trace": debug_trace,
                 "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             }
             self.telemetry_store.record(
@@ -463,6 +500,11 @@ class MultimodalAssistantService:
                     "retrieved_doc_ids": result.get("retrieved_doc_ids", []),
                     "latency_vram": result["latency_vram"],
                     "query_preview": effective_query[:80],
+                    "rewritten_query": standalone_query[:120],
+                    "query_rewritten": was_rewritten,
+                    "context_source": ctx_source,
+                    "top_rerank_score": top_rerank,
+                    "approx_context_tokens": ctx_tokens,
                 }
             )
             return payload

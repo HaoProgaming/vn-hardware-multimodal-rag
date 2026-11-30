@@ -616,12 +616,15 @@ class TestRealUserBugFixes(unittest.TestCase):
     def test_all_11_real_user_bugs_fixed(self) -> None:
         svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
         try:
-            # Bugs #1, #2, #3: Casual slang 'rap 1 dan pc' -> ask criteria -> PSU check -> upgrade 15tr -> exclude owned SSD
+            # Bugs #1, #2, #3: Casual slang 'rap 1 dan pc' -> ask criteria -> real Intel iGPU (NOT -F!) -> PSU check -> upgrade 15tr -> exclude owned SSD
             j1_1 = svc.public_chat(query_text="ê muốn rap 1 dàn pc chơi lol với valorant á", session_id="bug-j1")
             self.assertIn("Ngân sách", j1_1["answer"])
+            self.assertIn("chơi game", j1_1["answer"])
 
             j1_2 = svc.public_chat(query_text="tầm 12tr thôi nha, chưa có gì hết, thích intel", session_id="bug-j1")
             self.assertIn("5/5 Đạt", j1_2["answer"])
+            self.assertNotIn("12490F", j1_2["answer"])
+            self.assertNotIn("Radeon", j1_2["answer"])
 
             j1_3 = svc.public_chat(query_text="ủa sao nguồn có 550w vậy đủ ko", session_id="bug-j1")
             self.assertIn("ĐỦ CÔNG SUẤT", j1_3["answer"])
@@ -658,11 +661,12 @@ class TestRealUserBugFixes(unittest.TestCase):
             self.assertIn("RX 9070 XT", cmp_gpu["answer"])
             self.assertIn("VRAM", cmp_gpu["answer"])
 
-            # Bug #5: CPU vs CPU comparison including Ryzen 5 7500F vs Core i5-14400F
+            # Bug #5: CPU vs CPU comparison including Ryzen 5 7500F vs Core i5-14400F (must report no iGPU for both F chips)
             cmp_cpu = svc.public_chat(query_text="Intel Core i5-14400F vs Ryzen 5 7500F chọn con nào?")
             self.assertIn("14400F", cmp_cpu["answer"])
             self.assertIn("7500F", cmp_cpu["answer"])
             self.assertIn("AM5", cmp_cpu["answer"])
+            self.assertIn("Không có | Không có", cmp_cpu["answer"])
 
             # Bug #6: Case length mm vs GPU clearance
             case_chk = svc.public_chat(query_text="vỏ case của tui dài 300mm lắp vừa rtx 5080 không?")
@@ -690,6 +694,143 @@ class TestRealUserBugFixes(unittest.TestCase):
                 session_id="bug-5090-bn",
             )
             self.assertIn("Bottleneck", b5090_90["answer"])
+        finally:
+            svc.close()
+
+
+class TestGolden40InteractiveSuite(unittest.TestCase):
+    def test_reranker_threshold_self_check_rewriting_and_golden_40(self) -> None:
+        from src.app.smart_advisor import build_clean_context, self_check_llm_answer
+        from src.retrieval.hybrid_retriever import RetrievedChunk
+
+        # 1. Context threshold & metadata prefix unit check
+        sample_chunks = [
+            RetrievedChunk(
+                doc_id="D1",
+                chunk_id="C1",
+                text="RTX 5090 575W",
+                product_name="ASUS ROG RTX 5090",
+                category="GPU",
+                brand="ASUS",
+                sku="ROG-OC-RTX5090-32GB",
+                rerank_score=0.72,
+            ),
+            RetrievedChunk(
+                doc_id="D2",
+                chunk_id="C2",
+                text="Noise chunk",
+                product_name="Generic Case",
+                category="Case",
+                brand="Other",
+                sku="CASE-01",
+                rerank_score=0.18,
+            ),
+        ]
+        ctx_str, kept = build_clean_context(sample_chunks, backend="cross_encoder", max_docs=3)
+        self.assertEqual(len(kept), 1)
+        self.assertIn("[ASUS ROG RTX 5090 | ASUS | GPU]", ctx_str)
+        self.assertNotIn("Noise chunk", ctx_str)
+
+        # 2. Self-check rejects hallucinated image/USD leakage on text-only replies
+        self.assertEqual(self_check_llm_answer("Trong hình ảnh bạn gửi là 3 dòng RAM giá $199.", text_only=True), "")
+        self.assertIn("550W", self_check_llm_answer("Nguồn 550W đủ ổn định cho RTX 3060.", text_only=True))
+
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        try:
+            # 3. Group 1 (10 queries): Exact specs & prices
+            g1 = [
+                ("ROG-OC-RTX5090-32GB công suất bao nhiêu W?", "575W"),
+                ("CMK532GBG2X5200CL40-13 bus bao nhiêu?", "5200"),
+                ("BX8071512490F dùng socket nào?", "LGA1700"),
+                ("5090 có mấy loại?", "10 mẫu"),
+                ("có mấy loại 3060?", "20 mẫu"),
+                ("Mainboard B760M có mấy loại của ASUS?", "8 mẫu"),
+                ("Liệt kê nguồn 1000W ATX 3.1", "1000W"),
+                ("SSD PCIe 5.0 có lắp lên main B760 được không?", "tương thích ngược"),
+                ("RAM bus 6000 CL30 khác gì CL36?", "10.0 ns"),
+                ("cắm 1 thanh ram 8gb với 1 thanh 16gb chạy chung được không?", "Flex Mode"),
+            ]
+            for q, expected in g1:
+                ans = svc.public_chat(query_text=q, session_id="g1")["answer"]
+                self.assertIn(expected.lower(), ans.lower(), f"G1 failed for {q}")
+
+            # 4. Group 2 (10 queries): Builds, PSU checks, Case mm & Comparisons
+            g2 = [
+                ("cách build một máy theo cấu hình", "5/5 Đạt"),
+                ("build PC tầm 10tr văn phòng LOL, AMD, chốt luôn", "5/5 Đạt"),
+                ("build PC tầm 15tr chơi game FHD Intel, chốt luôn", "5/5 Đạt"),
+                ("build PC tầm 25tr 2K Intel, chốt luôn", "5/5 Đạt"),
+                ("build PC tầm 35tr AMD, chốt luôn", "5/5 Đạt"),
+                ("Nguồn 750W có cân nổi RTX 5080 không?", "CHƯA ĐẠT"),
+                ("vỏ case của tui dài 300mm lắp vừa rtx 5080 không?", "KHÔNG LẮP VỪA"),
+                ("So sánh RTX 5090 và RTX 4090", "32GB"),
+                ("RTX 5070 Ti so với RX 9070 XT con nào ngon hơn?", "RX 9070 XT"),
+                ("Intel Core i5-14400F vs Ryzen 5 7500F chọn con nào?", "AM5"),
+            ]
+            for q, expected in g2:
+                ans = svc.public_chat(query_text=q, session_id=f"g2-{hash(q)}")["answer"]
+                self.assertIn(expected, ans, f"G2 failed for {q}")
+
+            # 5. Group 3 (10 queries): Multi-turn Coreference & Pre-Router Query Rewriting + 3-Layer Trace
+            r_anchor = svc.chat(query_text="ROG-OC-RTX5090-32GB công suất bao nhiêu W?", session_id="g3-rewrite")
+            self.assertIn("575W", r_anchor["answer"])
+            self.assertEqual(r_anchor["debug_trace"]["context_source"], "hybrid_rag")
+
+            r_psu = svc.chat(query_text="Con này nguồn 750W đủ không?", session_id="g3-rewrite")
+            self.assertTrue(r_psu["debug_trace"]["query_rewritten"])
+            self.assertIn("RTX 5090", r_psu["debug_trace"]["rewritten_query"])
+            self.assertIn("CHƯA ĐẠT", r_psu["answer"])
+
+            r_case = svc.chat(query_text="Vỏ case dài 340mm lắp vừa em này không?", session_id="g3-rewrite")
+            self.assertTrue(r_case["debug_trace"]["query_rewritten"])
+            self.assertIn("KHÔNG LẮP VỪA", r_case["answer"])
+
+            r_dim = svc.chat(query_text="Em này dài bao nhiêu mm?", session_id="g3-rewrite")
+            self.assertTrue(r_dim["debug_trace"]["query_rewritten"])
+            self.assertIn("357", r_dim["answer"])
+
+            # Sharp image -> text pronoun follow-up
+            sharp_p = PROJECT_ROOT / "data/train_val_router/images/vis_sharp_015.png"
+            r_img = svc.public_chat(
+                query_text="cái này ngon ko bạn?",
+                image_bytes=sharp_p.read_bytes(),
+                image_filename="vis_sharp_015.png",
+                session_id="g3-img",
+            )
+            self.assertIn("Arc B580", r_img["answer"])
+            r_img_fu = svc.chat(query_text="Cái trong ảnh dùng nguồn 650W đủ không?", session_id="g3-img")
+            self.assertTrue(r_img_fu["debug_trace"]["query_rewritten"])
+            self.assertIn("Arc B580", r_img_fu["answer"])
+
+            # Catalog brand filter + ordinal + build + SSD remove + RAM upgrade
+            self.assertIn("20 mẫu", svc.public_chat(query_text="có mấy loại 3060?", session_id="g3-cat")["answer"])
+            self.assertIn("ASUS", svc.public_chat(query_text="mấy con asu đâu", session_id="g3-cat")["answer"])
+            self.assertIn("5/5 Đạt", svc.public_chat(query_text="lấy con đầu tiên build tầm 15tr", session_id="g3-cat")["answer"])
+            self.assertIn("0 đ (Đã có sẵn)", svc.public_chat(query_text="bỏ ssd ra vì tui có sẵn 1tb rồi", session_id="g3-cat")["answer"])
+            self.assertIn("Chênh lệch nâng RAM", svc.public_chat(query_text="nâng ram lên 32gb thêm bao nhiêu tiền", session_id="g3-cat")["answer"])
+
+            # 6. Group 4 (10 queries): Hallucination traps, troubleshooting, OOD & telemetry check
+            blur_p = PROJECT_ROOT / "data/train_val_router/images/blur_pcb_000.png"
+            self.assertIn("hơi mờ", svc.public_chat(query_text="card gì đây", image_bytes=blur_p.read_bytes(), image_filename="blur_pcb_000.png")["answer"])
+            g4 = [
+                ("RTX 6090 khi nào ra mắt?", "RTX 6090"),
+                ("Giá thực tế RAM DDR5 32GB 6000 hôm nay bao nhiêu?", "DDR5"),
+                ("máy tui bật lên quạt quay vù vù mà màn hình đen thui", "EZ Debug LED"),
+                ("bật máy không lên điện chút nào quạt không quay", "POWER SW"),
+                ("RAM DDR4 và DDR5 có lắp lẫn được không?", "Không thể lắp lẫn"),
+                ("Phân bổ ngân sách build PC chơi game sao cho hợp lý?", "40–50%"),
+                ("Cách nấu phở bò ngon nhất?", "chưa có thông tin chính xác"),
+                ("Hôm nay thời tiết Hà Nội sao?", "chưa có thông tin chính xác"),
+                ("Dự đoán tỷ số bóng đá tối nay?", "chưa có thông tin chính xác"),
+            ]
+            for q, expected in g4:
+                self.assertIn(expected.lower(), svc.public_chat(query_text=q)["answer"].lower(), f"G4 failed for {q}")
+
+            # Verify 3-layer telemetry stored cleanly
+            telem = svc.telemetry()
+            self.assertGreaterEqual(telem["total_requests"], 30)
+            self.assertIn("rewritten_query", telem["recent_traces"][0])
+            self.assertIn("context_source", telem["recent_traces"][0])
         finally:
             svc.close()
 

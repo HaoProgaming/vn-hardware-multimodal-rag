@@ -137,7 +137,7 @@ def estimate_price_vnd(prod: Any) -> int:
             base = 6_800_000
         elif "9700x" in name_low or "14600k" in name_low:
             base = 7_600_000
-        elif "ultra 5 225" in name_low or "9600x" in name_low or "9600" in name_low or "235" in name_low or "14400" in name_low or "13400" in name_low:
+        elif "ultra 5 225" in name_low or "9600x" in name_low or "9600" in name_low or "235" in name_low or "14400" in name_low or "13400" in name_low or re.search(r"\b14500\b", name_low):
             base = 4_950_000
         elif "ultra 3 205" in name_low or "9500f" in name_low or "120f" in name_low or "12600" in name_low:
             base = 3_950_000
@@ -147,7 +147,7 @@ def estimate_price_vnd(prod: Any) -> int:
             base = 2_950_000
         elif "5500gt" in name_low or "5500" in name_low or "3600" in name_low or "12100" in name_low:
             base = 2_250_000
-        elif "4600g" in name_low or "4500" in name_low or "5300g" in name_low:
+        elif "4600g" in name_low or re.search(r"\b4500\b", name_low) or "5300g" in name_low:
             base = 2_150_000
         elif "4100" in name_low or "3200g" in name_low or "athlon" in name_low or "i3" in name_low:
             base = 1_750_000
