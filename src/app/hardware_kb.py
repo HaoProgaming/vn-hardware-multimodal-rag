@@ -320,12 +320,13 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
         phrases=(
             "nguon cong suat bao nhieu",
             "psu cong suat bao nhieu",
+            "cong suat bao nhieu la du",
             "tinh cong suat nguon",
             "can bo nguon bao nhieu",
             "chon nguon pc",
             "80 plus",
         ),
-        keywords=("nguon", "psu", "watt", "tdp", "80 plus", "bronze", "gold", "corsair", "seasonic"),
+        keywords=("nguon", "psu", "watt", "tdp", "cong suat", "80 plus", "bronze", "gold", "corsair", "seasonic"),
         related_categories=("PSU", "GPU"),
         answer=(
             "Nguồn (PSU) là trái tim cấp điện cho toàn hệ thống — **tuyệt đối không tiết kiệm bằng nguồn giá rẻ, không rõ thương hiệu**. Bạn có thể tính mức công suất chuẩn theo công thức đơn giản:\n"
@@ -707,11 +708,17 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
             "quat quay nhung khong len hinh",
             "khong len hinh",
             "bat may khong len man",
+            "khong len man hinh",
+            "man hinh den thui",
+            "den man hinh",
+            "man hinh toi om",
+            "khong xuat hinh",
+            "quat quay vu vu",
             "ez debug led",
             "den bao loi main",
             "no signal",
         ),
-        keywords=("quat quay", "khong len hinh", "ez debug", "led", "dram", "vga", "cpu", "boot", "ram"),
+        keywords=("quat quay", "khong len hinh", "man hinh den", "ez debug", "led", "dram", "vga", "cpu", "boot", "ram"),
         related_categories=("Mainboard", "RAM", "GPU"),
         answer=(
             "Đây là tình huống rất thường gặp khi mới lắp máy hoặc sau khi tháo lắp vệ sinh. Bạn hãy nhìn ngay vào cụm **4 đèn báo lỗi `EZ Debug LED` (`CPU`, `DRAM`, `VGA`, `BOOT`)** trên Mainboard để khoanh vùng chính xác:\n"
@@ -1008,6 +1015,91 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
             "RTX 5090 có mấy loại và thông số ra sao?",
             "Build cấu hình PC chạy AI & Deep Learning với RTX 5090",
             "Lưu ý an toàn điện áp 3.3V vs 5V cho mạch IoT",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="pcie_ssd_backward_compatibility",
+        pillar="Độ tương thích linh kiện",
+        title="SSD PCIe 5.0 / 4.0 có lắp tương thích lên Mainboard B760 / B650 / H610 không?",
+        phrases=(
+            "ssd pcie 5.0 co lap len main",
+            "pcie 5.0 co lap duoc len main",
+            "ssd gen 5 lap main gen 4",
+            "ssd gen 5 tren b760",
+            "ssd pcie 5.0 lap len b760",
+            "tuong thich nguoc pcie",
+            "ssd m.2 pcie 5.0 co lap",
+        ),
+        keywords=("ssd", "pcie 5.0", "gen 5", "b760", "b650", "h610", "tuong thich", "lap len main"),
+        related_categories=("Storage", "Mainboard"),
+        answer=(
+            "**Lắp được và chạy hoàn toàn bình thường!** Giao thức **PCIe NVMe có tính tương thích ngược (Backward Compatible)** rất tốt giữa các thế hệ 3.0, 4.0 và 5.0:\n"
+            "- **Về chân cắm vật lý**: SSD chuẩn M.2 2280 (khe `M-key`) sử dụng PCIe 5.0 cắm vừa khít khe M.2 NVMe trên các bo mạch chủ **B760, Z790, B650, H610**.\n"
+            "- **Về tốc độ thực tế**: SSD sẽ **tự động giới hạn theo tốc độ tối đa của khe M.2 trên Mainboard**. Ví dụ: cắm SSD PCIe 5.0 (~14.000 MB/s) lên main B760 (hỗ trợ khe M.2 tối đa PCIe 4.0 x4) thì tốc độ đạt đỉnh ~**7.000–7.500 MB/s**; cắm lên main H610 (PCIe 3.0 x4) thì chạy ~**3.500 MB/s**.\n"
+            "- **Lời khuyên tối ưu chi phí**: Nếu Mainboard bạn dùng là B760 hoặc B650 phổ thông (chỉ có khe M.2 PCIe 4.0), chọn **SSD PCIe 4.0 cao cấp (như Samsung 990 PRO / WD SN850X / Kingston KC3000)** sẽ tiết kiệm hơn nhiều mà hiệu năng sử dụng y hệt; đồng thời gắn đúng tản nhiệt nhôm (Heatsink) đi kèm Mainboard nếu chạy SSD tốc độ cao."
+        ),
+        follow_ups=(
+            "Phân biệt SSD PCIe 4.0 và PCIe 5.0 khi chơi game và làm việc?",
+            "Mainboard B760M có mấy loại của ASUS?",
+            "Đề xuất cấu hình PC dùng Core Ultra / B760 hoàn chỉnh",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="asymmetric_ram_flex_mode",
+        pillar="Độ tương thích linh kiện",
+        title="Cắm 2 thanh RAM khác dung lượng (8GB + 16GB) hoặc khác Bus chạy chung được không?",
+        phrases=(
+            "ram 8gb voi 1 thanh 16gb",
+            "1 thanh ram 8gb voi 1 thanh 16gb",
+            "cam 8gb va 16gb",
+            "ram khac dung luong",
+            "hai thanh ram khac nhau",
+            "chay chung duoc khong",
+            "flex mode",
+        ),
+        keywords=("8gb", "16gb", "1 thanh", "chay chung", "khac dung luong", "khac bus", "flex mode"),
+        related_categories=("RAM", "Mainboard"),
+        answer=(
+            "**Chạy chung ĐƯỢC (miễn cả 2 thanh phải cùng chuẩn DDR4 hoặc cùng DDR5)**, hệ thống sẽ tự kích hoạt cơ chế **Flex Mode** thay vì lỗi không lên hình:\n"
+            "- **Cách hoạt động (`8GB + 16GB = 24GB`)**: `8GB` của thanh thứ nhất ghép với `8GB đầu` của thanh thứ hai chạy ở chế độ **Dual-Channel (`16GB`)**, phần `8GB` dư còn lại chạy ở chế độ **Single-Channel**.\n"
+            "- **Hai giới hạn bạn cần biết trước**:\n"
+            "  1. **Ép xung nhịp theo thanh chậm hơn**: Nếu cắm chung thanh 3200MHz với thanh 2666MHz, cả hệ thống bắt buộc chạy ở **2666MHz** và độ trễ lỏng theo thanh yếu hơn.\n"
+            "  2. **Rủi ro tắt XMP/EXPO**: Nếu 2 thanh khác hãng / khác chip nhớ (IC), bật XMP có thể bị không ổn định hoặc màn hình xanh (`BSOD`), phải hạ xuống mức JEDEC mặc định (`2400/2666MHz` DDR4 hoặc `4800MHz` DDR5).\n"
+            "- **Khuyến nghị chuyên gia**: Dùng chữa cháy thì ổn, nhưng nếu build mới hoặc nâng cấp lâu dài nên ưu tiên cặp **2 thanh giống hệt nhau (2x8GB hoặc 2x16GB)**."
+        ),
+        follow_ups=(
+            "Lắp 2 thanh RAM (Dual-Channel) cắm khe A2/B2 thế nào?",
+            "RAM bus 6000 CL30 khác gì CL36?",
+            "Bật XMP/EXPO bị màn hình xanh (BSOD) thì xử lý sao?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="ram_speed_and_cas_latency",
+        pillar="Lên cấu hình & Ngân sách",
+        title="RAM Bus 6000MHz CL30 khác gì CL36? Cách đọc thông số độ trễ CAS (CL)",
+        phrases=(
+            "cl30 khac gi cl36",
+            "cl30 vs cl36",
+            "khac gi cl36",
+            "cas latency la gi",
+            "do tre ram cl",
+            "bus cao hay cl thap",
+            "ram 6000 cl30",
+        ),
+        keywords=("cl30", "cl36", "cl40", "cas", "do tre", "6000", "bus", "ram"),
+        related_categories=("RAM",),
+        answer=(
+            "Cùng mức tốc độ **DDR5 6000 MT/s**, **CL30 nhanh và nhạy hơn CL36** vì số **CAS Latency (`CL`)** biểu thị số chu kỳ xung nhịp RAM phải chờ trước khi trả dữ liệu về CPU (**CL càng nhỏ thì độ trễ càng thấp**):\n"
+            "- **Công thức tính độ trễ thực tế (True Latency - `ns`)**: `Độ trễ (ns) = (CL × 2000) / Tốc độ (MT/s)`:\n"
+            "  - **DDR5-6000 `CL30`**: `(30 × 2000) / 6000 = 10.0 ns` → **\"Điểm ngọt\" (Sweet Spot)** cho cả AMD Ryzen AM5 lẫn Intel.\n"
+            "  - **DDR5-6000 `CL36`**: `(36 × 2000) / 6000 = 12.0 ns` (trễ hơn khoảng 20%).\n"
+            "  - **DDR5-5200 `CL40`**: `(40 × 2000) / 5200 ≈ 15.4 ns` (dùng phổ thông/tiết kiệm).\n"
+            "- **Chênh lệch trải nghiệm thực tế**: Trong tác vụ văn phòng gần như không nhận ra; khi **chơi game eSports / AAA với CPU không có 3D V-Cache**, bản `CL30` thường cho **1% Low FPS cao hơn ~2–5%**. Nếu giá chênh dưới `300.000–400.000 đ` thì nên lấy **6000 CL30**, còn nếu đắt hơn nhiều thì chọn **CL36** vẫn rất ổn."
+        ),
+        follow_ups=(
+            "Lắp 2 thanh RAM (Dual-Channel) cắm khe A2/B2 thế nào?",
+            "RAM DDR4 và DDR5 có lắp lẫn được không?",
+            "Đề xuất 1 cấu hình PC tầm 20 triệu dùng RAM DDR5 32GB",
         ),
     ),
 )

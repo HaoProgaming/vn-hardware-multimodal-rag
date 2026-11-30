@@ -9,6 +9,7 @@ import re
 from typing import Iterable
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 
 @dataclass(frozen=True)
@@ -151,6 +152,56 @@ class LiveWebSearcher:
                 break
         return dedup
 
+    def _fetch_bing_rss(self, query: str, limit: int) -> list[WebSearchResult]:
+        """Lightweight RSS search fallback if DuckDuckGo HTML/Lite is rate-limited."""
+        qs = urllib.parse.urlencode({"q": query, "format": "rss", "setlang": "vi-VN"})
+        req = urllib.request.Request(
+            f"https://www.bing.com/search?{qs}",
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+                ),
+                "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
+            },
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+            status = getattr(resp, "status", 200)
+            if status not in (200, 201):
+                return []
+            raw_xml = resp.read().decode("utf-8", errors="replace")
+        if "<rss" not in raw_xml.lower():
+            return []
+        root = ET.fromstring(raw_xml)
+        off_topic_news = ("gia vang", "giá vàng", "ty gia", "tỷ giá", "chung khoan", "xo so", "vietlott")
+        hw_re = re.compile(
+            r"\b(?:rtx|gtx|rx|arc|gpu|vga|cpu|ryzen|intel|core|ram|ddr4|ddr5|ssd|nvme|mainboard|psu|gearvn|hacom|phongvu|nguyencong|cellphones|anphat|tinhocngoisao|nvidia|amd)\b",
+            re.IGNORECASE,
+        )
+        q_tokens = [
+            t
+            for t in re.findall(r"[a-z0-9]{3,}", query.lower())
+            if t not in ("gia", "ban", "viet", "nam", "2026", "thong", "thuat", "phan", "cung", "bao", "nhieu", "hom", "nay", "thuc")
+        ]
+        out: list[WebSearchResult] = []
+        seen_urls: set[str] = set()
+        for item in root.findall("./channel/item"):
+            title = _clean_text(item.findtext("title", ""))
+            url = (item.findtext("link", "") or "").strip()
+            snippet = _clean_text(item.findtext("description", ""))
+            blob = f"{title} {snippet} {url}".lower()
+            if any(bad in blob for bad in off_topic_news):
+                continue
+            is_relevant = bool(hw_re.search(blob)) or any(re.search(rf"\b{re.escape(qt)}\b", blob) for qt in q_tokens)
+            if is_relevant and title and url.startswith(("http://", "https://")) and url not in seen_urls:
+                seen_urls.add(url)
+                dom = urllib.parse.urlparse(url).netloc.lower().lstrip("www.")
+                out.append(WebSearchResult(title=title, url=url, snippet=snippet, domain=dom))
+                if len(out) >= limit:
+                    break
+        return out
+
     def search(self, query: str, max_results: int | None = None) -> list[WebSearchResult]:
         q = (query or "").strip()
         if not q:
@@ -163,6 +214,12 @@ class LiveWebSearcher:
                     return hits[:limit]
             except Exception:
                 continue
+        try:
+            hits = self._fetch_bing_rss(q, limit)
+            if hits:
+                return hits[:limit]
+        except Exception:
+            pass
         return []
 
     def search_hardware_vietnam(

@@ -320,7 +320,7 @@ class TestSmartHardwareAdvisor(unittest.TestCase):
 
 class TestExpertHardwarePlaybook(unittest.TestCase):
     def test_all_real_world_consulting_pillars(self) -> None:
-        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None)
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
         try:
             cases = [
                 ("Phân bổ ngân sách cho từng linh kiện như thế nào?", ("40–50%", "20–25%")),
@@ -608,6 +608,88 @@ class TestPricingWebSearchAndLan(unittest.TestCase):
             self.assertIsInstance(lan_ips, list)
             for ip in lan_ips:
                 self.assertFalse(ip.startswith("127."))
+        finally:
+            svc.close()
+
+
+class TestRealUserBugFixes(unittest.TestCase):
+    def test_all_11_real_user_bugs_fixed(self) -> None:
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        try:
+            # Bugs #1, #2, #3: Casual slang 'rap 1 dan pc' -> ask criteria -> PSU check -> upgrade 15tr -> exclude owned SSD
+            j1_1 = svc.public_chat(query_text="ê muốn rap 1 dàn pc chơi lol với valorant á", session_id="bug-j1")
+            self.assertIn("Ngân sách", j1_1["answer"])
+
+            j1_2 = svc.public_chat(query_text="tầm 12tr thôi nha, chưa có gì hết, thích intel", session_id="bug-j1")
+            self.assertIn("5/5 Đạt", j1_2["answer"])
+
+            j1_3 = svc.public_chat(query_text="ủa sao nguồn có 550w vậy đủ ko", session_id="bug-j1")
+            self.assertIn("ĐỦ CÔNG SUẤT", j1_3["answer"])
+
+            j1_4 = svc.public_chat(query_text="đổi lên 15tr đi cho mạnh hơn", session_id="bug-j1")
+            self.assertIn("5/5 Đạt", j1_4["answer"])
+
+            j1_5 = svc.public_chat(query_text="mà tui có sẵn 1 ổ ssd 1tb rồi bỏ ssd ra đc ko", session_id="bug-j1")
+            self.assertIn("0 đ (Đã có sẵn)", j1_5["answer"])
+            self.assertIn("SSD", j1_5["answer"])
+
+            # Bug #3 (RAM upgrade delta) & Bug #5 (Cross-brand CPU equivalent)
+            svc.public_chat(
+                query_text="Tui có sẵn 1 con RTX 3060 muốn build PC chơi game Full HD tầm 10 triệu Intel, chốt luôn",
+                session_id="bug-j2",
+            )
+            j2_cpu = svc.public_chat(
+                query_text="còn con cpu i5 12490f này mạnh ngang con nào của amd?",
+                session_id="bug-j2",
+            )
+            self.assertIn("AMD Ryzen", j2_cpu["answer"])
+            self.assertIn("12490F", j2_cpu["answer"])
+
+            j2_ram = svc.public_chat(
+                query_text="nâng ram lên 32gb thì thêm bao nhiêu tiền?",
+                session_id="bug-j2",
+            )
+            self.assertIn("Chênh lệch nâng RAM", j2_ram["answer"])
+            self.assertIn("32GB", j2_ram["answer"])
+
+            # Bug #4: GPU natural comparison
+            cmp_gpu = svc.public_chat(query_text="RTX 5070 Ti so với RX 9070 XT con nào ngon hơn?")
+            self.assertIn("RTX 5070 Ti", cmp_gpu["answer"])
+            self.assertIn("RX 9070 XT", cmp_gpu["answer"])
+            self.assertIn("VRAM", cmp_gpu["answer"])
+
+            # Bug #5: CPU vs CPU comparison including Ryzen 5 7500F vs Core i5-14400F
+            cmp_cpu = svc.public_chat(query_text="Intel Core i5-14400F vs Ryzen 5 7500F chọn con nào?")
+            self.assertIn("14400F", cmp_cpu["answer"])
+            self.assertIn("7500F", cmp_cpu["answer"])
+            self.assertIn("AM5", cmp_cpu["answer"])
+
+            # Bug #6: Case length mm vs GPU clearance
+            case_chk = svc.public_chat(query_text="vỏ case của tui dài 300mm lắp vừa rtx 5080 không?")
+            self.assertIn("300mm", case_chk["answer"])
+            self.assertIn("RTX 5080", case_chk["answer"])
+
+            # Bugs #7, #8, #11: Playbook PCIe backward compat, RAM asymmetric Flex Mode, CL30 vs CL36, and đen màn hình
+            self.assertIn("tương thích ngược", svc.public_chat(query_text="SSD PCIe 5.0 có lắp lên main B760 được không?")["answer"].lower())
+            self.assertIn("Flex Mode", svc.public_chat(query_text="cắm 1 thanh ram 8gb với 1 thanh 16gb chạy chung được không?")["answer"])
+            self.assertIn("10.0 ns", svc.public_chat(query_text="RAM bus 6000 CL30 khác gì CL36?")["answer"])
+            self.assertIn("EZ Debug LED", svc.public_chat(query_text="máy tui bật lên quạt quay vù vù mà màn hình đen thui")["answer"])
+
+            # Bugs #9 & #10 (offline guard): Price catalog fallback & unreleased guard without generic checklist
+            ram_price = svc.public_chat(query_text="Giá thực tế RAM DDR5 32GB 6000 hôm nay bao nhiêu?")
+            self.assertIn("DDR5", ram_price["answer"])
+            self.assertNotIn("3 vòng kiểm tra", ram_price["answer"])
+
+            unrel = svc.public_chat(query_text="RTX 6090 khi nào ra mắt?")
+            self.assertIn("RTX 6090", unrel["answer"])
+            self.assertNotIn("3 vòng kiểm tra", unrel["answer"])
+
+            # Bonus: Flagship RTX 5090 + 90tr build includes CPU bottleneck advisory
+            b5090_90 = svc.public_chat(
+                query_text="build bộ máy RTX 5090 tầm 90 triệu Intel Full HD, chốt luôn",
+                session_id="bug-5090-bn",
+            )
+            self.assertIn("Bottleneck", b5090_90["answer"])
         finally:
             svc.close()
 
