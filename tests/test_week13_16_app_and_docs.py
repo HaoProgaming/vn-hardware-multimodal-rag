@@ -809,7 +809,36 @@ class TestGolden40InteractiveSuite(unittest.TestCase):
             self.assertIn("0 đ (Đã có sẵn)", svc.public_chat(query_text="bỏ ssd ra vì tui có sẵn 1tb rồi", session_id="g3-cat")["answer"])
             self.assertIn("Chênh lệch nâng RAM", svc.public_chat(query_text="nâng ram lên 32gb thêm bao nhiêu tiền", session_id="g3-cat")["answer"])
 
-            # 6. Group 4 (10 queries): Hallucination traps, troubleshooting, OOD & telemetry check
+            # 6. Group 4 (10+ queries): Hallucination traps, GPU TDP/case follow-up, AIO guide, OOD & telemetry check
+            r_5090_tdp = svc.chat(
+                query_text="RTX 5090 có TDP bao nhiêu W và cần nguồn tối thiểu bao nhiêu?",
+                session_id="g4-5090",
+            )
+            self.assertIn("575W", r_5090_tdp["answer"])
+            self.assertIn("1000W", r_5090_tdp["answer"])
+            r_5090_case = svc.chat(
+                query_text="Thế con đó dài khoảng bao nhiêu mm, vỏ case 340mm lắp vừa không?",
+                session_id="g4-5090",
+            )
+            self.assertTrue(r_5090_case["debug_trace"]["query_rewritten"])
+            self.assertIn("RTX 5090", r_5090_case["answer"])
+            self.assertIn("340mm", r_5090_case["answer"])
+
+            r_aio = svc.public_chat(
+                query_text="Giải thích ngắn gọn giúp mình khi nào nên dùng tản nhiệt khí, khi nào nên lên tản nước AIO?",
+                session_id="g4-aio",
+            )
+            self.assertIn("Dual-Tower", r_aio["answer"])
+            self.assertIn("AIO", r_aio["answer"])
+
+            r_gold = svc.chat(
+                query_text="Hôm nay giá vàng SJC bao nhiêu tiền?",
+                session_id="g4-aio",
+            )
+            self.assertIn("chưa có thông tin chính xác", r_gold["answer"].lower())
+            self.assertEqual(r_gold["citations"], [])
+            self.assertEqual(r_gold["route_state"], "BLURRY_OR_IRRELEVANT")
+
             blur_p = PROJECT_ROOT / "data/train_val_router/images/blur_pcb_000.png"
             self.assertIn("hơi mờ", svc.public_chat(query_text="card gì đây", image_bytes=blur_p.read_bytes(), image_filename="blur_pcb_000.png")["answer"])
             g4 = [

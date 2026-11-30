@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import struct
+import sys
 import tempfile
 import threading
 from typing import Any
@@ -98,6 +100,124 @@ class TelemetryStore:
         }
 
 
+class _NoMmapSafeSlice:
+    """Safetensors slice reader using buffered file reads instead of Windows mmap."""
+
+    def __init__(self, path: str, data_offset: int, meta: dict[str, Any]) -> None:
+        self._path = path
+        self._data_offset = data_offset
+        self._meta = meta
+
+    def get_shape(self) -> list[int]:
+        return list(self._meta["shape"])
+
+    def get_dtype(self) -> str:
+        return str(self._meta["dtype"])
+
+    def __getitem__(self, key: Any) -> Any:
+        import torch
+
+        dtype_map = {
+            "F16": torch.float16,
+            "BF16": torch.bfloat16,
+            "F32": torch.float32,
+            "F64": torch.float64,
+            "I8": torch.int8,
+            "I16": torch.int16,
+            "I32": torch.int32,
+            "I64": torch.int64,
+            "U8": torch.uint8,
+            "BOOL": torch.bool,
+        }
+        dtype = dtype_map[str(self._meta["dtype"])]
+        shape = list(self._meta["shape"])
+        start, end = self._meta["data_offsets"]
+        if end == start:
+            tensor = torch.empty(shape, dtype=dtype)
+        else:
+            with open(self._path, "rb") as fh:
+                fh.seek(self._data_offset + int(start))
+                raw = fh.read(int(end) - int(start))
+            tensor = torch.frombuffer(bytearray(raw), dtype=dtype).reshape(shape)
+        return tensor if key is Ellipsis else tensor[key]
+
+
+class _NoMmapSafeOpen:
+    """Drop-in safe_open replacement avoiding Windows UntypedStorage.from_file access violations."""
+
+    def __init__(self, path: Path | str, framework: str = "pt", device: str = "cpu") -> None:
+        self._path = str(path)
+        self.framework = framework
+        self.device = device
+        with open(self._path, "rb") as fh:
+            hdr_len = struct.unpack("<Q", fh.read(8))[0]
+            hdr = json.loads(fh.read(hdr_len).decode("utf-8"))
+        self._data_offset = 8 + hdr_len
+        self._metadata = hdr.get("__metadata__", {})
+        self._tensors = {k: v for k, v in hdr.items() if k != "__metadata__"}
+
+    def keys(self) -> list[str]:
+        return list(self._tensors.keys())
+
+    def metadata(self) -> dict[str, Any]:
+        return dict(self._metadata)
+
+    def get_slice(self, key: str) -> _NoMmapSafeSlice:
+        return _NoMmapSafeSlice(self._path, self._data_offset, self._tensors[key])
+
+    def get_tensor(self, key: str) -> Any:
+        return self.get_slice(key)[...]
+
+    def __enter__(self) -> _NoMmapSafeOpen:
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        return None
+
+
+def _configure_windows_live_engine_safety(hardware_profile: dict[str, Any]) -> None:
+    """Prevent Windows pagefile/WDDM virtual-memory & mmap collisions during 4-bit loading."""
+    if sys.platform != "win32":
+        return
+
+    if not os.environ.get("HF_HOME") and Path(r"E:\hf_cache").is_dir():
+        os.environ["HF_HOME"] = r"E:\hf_cache"
+    os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
+
+    alloc_conf = os.environ.get("PYTORCH_CUDA_ALLOC_CONF", "")
+    if "expandable_segments" in alloc_conf:
+        cleaned = ",".join(
+            part.strip()
+            for part in alloc_conf.split(",")
+            if part.strip() and "expandable_segments" not in part
+        )
+        if cleaned:
+            os.environ["PYTORCH_CUDA_ALLOC_CONF"] = cleaned
+        else:
+            os.environ.pop("PYTORCH_CUDA_ALLOC_CONF", None)
+
+    if hardware_profile.get("environment") == "local_edge":
+        try:
+            import transformers.modeling_utils as _tf_mu
+
+            _tf_mu.caching_allocator_warmup = lambda *args, **kwargs: None
+            _tf_mu.safe_open = _NoMmapSafeOpen
+        except ImportError:
+            pass
+
+
+def _is_resource_exhaustion_error(exc: BaseException) -> bool:
+    """Return True for CUDA OOM, Windows paging file (1455), or host memory errors."""
+    if isinstance(exc, MemoryError):
+        return True
+    msg = str(exc).lower()
+    return (
+        "out of memory" in msg
+        or "paging file is too small" in msg
+        or getattr(exc, "winerror", None) == 1455
+    )
+
+
 class MultimodalAssistantService:
     """Facade wrapping P and B0/B1/B2 systems for REST API & Web UI serving."""
 
@@ -111,6 +231,8 @@ class MultimodalAssistantService:
     ) -> None:
         self.mode = mode
         self.hardware_profile = detect_hardware_profile(hardware_profile_name)
+        if self.mode == "live_engine":
+            _configure_windows_live_engine_safety(self.hardware_profile)
         self.use_hf_retriever = use_hf_retriever
         self.enable_web_search = bool(enable_web_search)
         self._lock = threading.Lock()
@@ -363,8 +485,8 @@ class MultimodalAssistantService:
                                     max_new_tokens=max_tok,
                                     temperature=0.0,
                                 )
-                            except RuntimeError as exc:
-                                if "out of memory" in str(exc).lower():
+                            except (RuntimeError, OSError, MemoryError) as exc:
+                                if _is_resource_exhaustion_error(exc):
                                     import torch
                                     if torch.cuda.is_available():
                                         torch.cuda.empty_cache()
@@ -384,8 +506,8 @@ class MultimodalAssistantService:
                 else:
                     try:
                         result = pipe.run_query(query_text=standalone_query, image_path=img_path)
-                    except RuntimeError as exc:
-                        if "out of memory" not in str(exc).lower() or not hasattr(pipe, "mode"):
+                    except (RuntimeError, OSError, MemoryError) as exc:
+                        if not _is_resource_exhaustion_error(exc) or not hasattr(pipe, "mode"):
                             raise
                         import torch
                         pipe.close()

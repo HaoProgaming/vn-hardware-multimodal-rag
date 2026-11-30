@@ -415,11 +415,16 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
             "tan nhiet khi hay aio",
             "tan khi hay tan nuoc",
             "tan khi hay aio",
+            "khi nao nen dung tan nhiet khi",
+            "khi nao nen len tan nuoc",
+            "khi nao len aio",
+            "tan nuoc aio",
+            "tan nhiet nuoc aio",
             "nen dung tan khi",
             "nen dung aio",
             "uu nhuoc diem aio",
         ),
-        keywords=("tan nhiet", "tan khi", "aio", "nuoc", "dual tower", "ro ri", "bom", "360mm", "240mm"),
+        keywords=("tan nhiet", "tan nhiet khi", "tan khi", "aio", "nuoc", "dual tower", "ro ri", "bom", "360mm", "240mm"),
         related_categories=("Cooling",),
         answer=(
             "Chọn **Tản nhiệt khí** hay **Tản nhiệt nước AIO** phụ thuộc chủ yếu vào mức ăn điện (TDP) của CPU và sở thích thẩm mỹ:\n"

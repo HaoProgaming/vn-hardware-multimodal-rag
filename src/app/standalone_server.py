@@ -17,6 +17,7 @@ import argparse
 import base64
 from email.parser import BytesParser
 from email.policy import default as email_policy
+import gc
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -321,6 +322,14 @@ def main() -> int:
     server, service, auth = create_standalone_server(
         host=bind_host, port=args.port, mode=args.mode, portal=args.portal
     )
+    if args.mode == "live_engine":
+        gc.collect()
+        try:
+            pipe_p = service._pipelines["P"]
+            pipe_p._get_engine(pipe_p.fast_text_role).load()
+            print("[LiveEngine] Pre-loaded fast_text model on startup.")
+        except Exception as exc:
+            print(f"[LiveEngine] Startup pre-load skipped ({exc!r}); will load on demand.")
     lan_ips = detect_lan_ipv4_addresses() if bind_host == "0.0.0.0" else []
     display_hosts = ["127.0.0.1"] + lan_ips if bind_host == "0.0.0.0" else [bind_host]
 

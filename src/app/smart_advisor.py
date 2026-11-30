@@ -43,6 +43,14 @@ _NON_HARDWARE_OOD_PATTERNS: tuple[str, ...] = (
     r"\bnau\s*an\b",
     r"\bthoi\s*tiet\b",
     r"\bchung\s*khoan\b",
+    r"\bgia\s*vang\b",
+    r"\bsjc\b",
+    r"\bpnj\b",
+    r"\bdoji\b",
+    r"\bty\s*gia\b",
+    r"\bngoai\s*te\b",
+    r"\bbitcoin\b",
+    r"\bxo\s*so\b",
     r"\bbong\s*da\b",
     r"\biphone\b",
     r"\bsamsung\s+galaxy\b",
@@ -2369,8 +2377,10 @@ class SmartHardwareAdvisor:
                 f"Với ngân sách khoảng **{format_million(budget_vnd)}** cho trọn bộ máy mới 100%, phương án hợp lý và xuất hình ngay là dùng CPU **{cpu_short}** (tích hợp **{igpu_label}** chơi ổn LOL, Valorant, CS2 Low-Med) đi kèm **nguồn dư tải ({build['PSU'].psu_wattage}W)** — để sau này bạn gắn thêm RTX 3060/4060 là chiến game AAA ngay mà **không phải thay nguồn hay nâng cấp lại nền tảng**."
             )
         elif budget_vnd is not None and gpu is not None:
+            ssd_p = build["SSD"]
+            ssd_cap_lbl = f"{ssd_p.capacity_gb // 1000}TB" if ssd_p.capacity_gb >= 1000 else f"{ssd_p.capacity_gb}GB"
             parts.append(
-                f"Trong tầm ngân sách **{format_million(budget_vnd)}**, tỷ trọng chi phí được phân bổ cân đối (~40–48% cho **{gpu.gpu_series}**, phần còn lại cho CPU **{cpu_short}**, RAM, SSD NVMe 1TB và PSU chuẩn 80 Plus) giúp tối ưu hiệu năng Gaming/Đồ họa mà không bị nghẽn cổ chai."
+                f"Trong tầm ngân sách **{format_million(budget_vnd)}**, tỷ trọng chi phí được phân bổ cân đối (~40–48% cho **{gpu.gpu_series}**, phần còn lại cho CPU **{cpu_short}**, RAM, SSD NVMe {ssd_cap_lbl} và PSU chuẩn 80 Plus) giúp tối ưu hiệu năng Gaming/Đồ họa mà không bị nghẽn cổ chai."
             )
         else:
             parts.append(
@@ -3223,6 +3233,78 @@ class SmartHardwareAdvisor:
                     )
             return None
 
+        # Direct grounded GPU Series Spec Lookup (TDP, PSU, Length, VRAM, Connector)
+        is_gpu_spec_ask = bool(mentioned_gpu) and any(
+            k in q_fold
+            for k in (
+                "tdp",
+                "tbp",
+                "cong suat",
+                "nguon toi thieu",
+                "nguon bao nhieu",
+                "can nguon",
+                "bao nhieu w",
+                "dai bao nhieu",
+                "chieu dai",
+                "bao nhieu mm",
+                "kich thuoc",
+                "dau cam",
+                "12v-2x6",
+                "12vhpwr",
+                "vram",
+                "thong so",
+            )
+        )
+        if is_gpu_spec_ask and not asking_specific_price:
+            target_series = mentioned_gpu[0]
+            ti_sens = ("ti" in _fold(target_series)) or ("super" in _fold(target_series))
+            gpus_hit = self.catalog.find_by_series(target_series, category="GPU", exact_ti_sensitive=ti_sens)
+            if gpus_hit:
+                tdps = sorted({g.tdp_w for g in gpus_hit if g.tdp_w > 0})
+                psus_rec = sorted({g.recommended_psu_w for g in gpus_hit if g.recommended_psu_w > 0})
+                lens = sorted({g.length_mm for g in gpus_hit if g.length_mm > 0})
+                vrams = sorted({g.vram_gb for g in gpus_hit if g.vram_gb > 0})
+                connectors = sorted({g.connector for g in gpus_hit if g.connector})
+                tdp_str = f"{tdps[0]}W" if len(tdps) == 1 else f"{tdps[0]}–{tdps[-1]}W" if tdps else "Theo hãng"
+                psu_str = f">={psus_rec[0]}W" if len(psus_rec) == 1 else f"{psus_rec[0]}–{psus_rec[-1]}W" if psus_rec else ">=850W"
+                len_str = f"{lens[0]}mm" if len(lens) == 1 else f"{lens[0]}–{lens[-1]}mm" if lens else "Theo mẫu AIB"
+                vram_str = "/".join(f"{v}GB" for v in vrams) if vrams else "Theo mẫu"
+                conn_str = ", ".join(connectors[:2]) if connectors else "PCIe 8-pin / 12V-2x6"
+                sample_g = gpus_hit[:5]
+                lines_g = [
+                    f"### Thông số kỹ thuật & Yêu cầu nguồn / kích thước của **{target_series}** ({len(gpus_hit)} mẫu trong kho)",
+                    f"- **Công suất tiêu thụ (TDP/TBP)**: `{tdp_str}` | **VRAM**: `{vram_str}`",
+                    f"- **Nguồn (PSU) tối thiểu khuyến nghị**: **`{psu_str}`** (nên chọn chuẩn **ATX 3.0 / 3.1** hỗ trợ đầu cắm `{conn_str}`)",
+                    f"- **Chiều dài card thực tế theo các bản AIB**: `{len_str}` (vỏ Case nên chừa dư ít nhất **15mm** so với chiều dài card định mua).",
+                    "",
+                    "| Mẫu tham chiếu | Mã SKU | TDP / PSU khuyến nghị | Chiều dài | Giá tham khảo |",
+                    "| --- | --- | --- | --- | --- |",
+                ]
+                for g in sample_g:
+                    lines_g.append(
+                        f"| {g.product_name} [{g.doc_id}] | `{g.sku}` | `{g.tdp_w}W` / `{g.recommended_psu_w}W` | `{g.length_mm}mm` | {format_vnd(g.est_price_vnd)} |"
+                    )
+                self.memory.record_turn(
+                    session_id,
+                    query_text,
+                    "GPU_SPEC_QA",
+                    focus_series=target_series,
+                    focus_skus=[g.sku for g in sample_g],
+                    focus_category="GPU",
+                )
+                return self._wrap_response(
+                    answer="\n".join(lines_g),
+                    citations=self._build_citation_items(sample_g, limit=5),
+                    suggestions=[
+                        f"Thế {target_series} dài khoảng bao nhiêu mm, vỏ case 340mm lắp vừa không?",
+                        f"{target_series} có mấy loại trong kho dữ liệu?",
+                        f"Build bộ PC hoàn chỉnh với {target_series}",
+                    ],
+                    latency_ms=(time.perf_counter() - t0) * 1000.0,
+                    mode=mode,
+                    model_name="smart_spec_advisor",
+                )
+
         is_conceptual = any(
             k in q_fold
             for k in (
@@ -3270,7 +3352,13 @@ class SmartHardwareAdvisor:
             try:
                 ans = self_check_llm_answer(llm_callable(_CONSULTANT_SYSTEM_PROMPT, prompt, 512), text_only=True)
                 if ans:
-                    self.memory.record_turn(session_id, query_text, "OPEN_CONSULT")
+                    self.memory.record_turn(
+                        session_id,
+                        query_text,
+                        "OPEN_CONSULT",
+                        focus_series=(mentioned_gpu[0] if mentioned_gpu else ""),
+                        focus_category=("GPU" if mentioned_gpu else ""),
+                    )
                     return self._wrap_response(
                         answer=ans,
                         citations=valid_docs or retrieved[:3],
@@ -3303,7 +3391,13 @@ class SmartHardwareAdvisor:
             for c in retrieved[:3]:
                 advice_blocks.append(f"- **{c.product_name}** (`{c.sku}`) [{c.doc_id}]")
 
-        self.memory.record_turn(session_id, query_text, "OPEN_CONSULT")
+        self.memory.record_turn(
+            session_id,
+            query_text,
+            "OPEN_CONSULT",
+            focus_series=(mentioned_gpu[0] if mentioned_gpu else ""),
+            focus_category=("GPU" if mentioned_gpu else ""),
+        )
         return self._wrap_response(
             answer="\n".join(advice_blocks),
             citations=retrieved[:4],
@@ -3332,7 +3426,20 @@ class SmartHardwareAdvisor:
         if not query_text or not query_text.strip():
             return None
         if self._is_non_hardware_ood(query_text):
-            return None
+            ood_res = self._wrap_response(
+                answer=STRICT_REFUSAL_TEXT,
+                citations=[],
+                suggestions=[
+                    "Đề xuất 1 cấu hình PC khoảng 15 triệu và giá tiền từng linh kiện",
+                    "RTX 5090 có TDP bao nhiêu W và cần nguồn tối thiểu bao nhiêu?",
+                    "Khi nào nên dùng tản nhiệt khí, khi nào nên lên tản nước AIO?",
+                ],
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                mode=mode,
+                model_name="smart_ood_guard",
+            )
+            ood_res["route_state"] = "BLURRY_OR_IRRELEVANT"
+            return ood_res
 
         if self.playbook.is_greeting_or_intro(query_text):
             welcome_ans = (
@@ -3415,8 +3522,29 @@ class SmartHardwareAdvisor:
         if res is None:
             res = self._handle_hardware_knowledge_qa(query_text, session_id, mode, llm_callable, t0)
         if res is None and not tokens:
+            has_hw_context_cue = (
+                any(hw in q_fold for hw in _HARDWARE_DOMAIN_HINTS)
+                or bool(self._extract_series_mentions(query_text))
+                or bool(_CPU_SERIES_RE.search(query_text))
+                or any(
+                    k in q_fold
+                    for k in (
+                        "con do",
+                        "con nay",
+                        "mau do",
+                        "mau nay",
+                        "cau hinh",
+                        "gia ",
+                        "vi sao",
+                        "tai sao",
+                        "doi sang",
+                        "nang len",
+                        "giam xuong",
+                    )
+                )
+            )
             st_cur = self.memory.get_state(session_id)
-            if st_cur.turns:
+            if st_cur.turns and has_hw_context_cue:
                 res = self._handle_contextual_text_fallback(query_text, session_id, st_cur, mode, llm_callable, t0)
         return res
 
