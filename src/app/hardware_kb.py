@@ -841,6 +841,11 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
         phrases=(
             "khong hien o cung",
             "khong nhan ssd",
+            "khong thay o",
+            "windows khong thay",
+            "windows khong hien",
+            "win khong thay",
+            "ssd khong thay",
             "ssd moi khong hien",
             "disk management",
             "cai win khong thay o",
@@ -1202,6 +1207,334 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
             "Giá RAM DDR5 32GB hiện nay khoảng bao nhiêu?",
             "Nên cắm 1 thanh RAM hay 2 thanh Dual-Channel?",
             "Cắm 2 thanh RAM khác dung lượng (8GB + 16GB) chạy chung được không?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="pc_wifi_bluetooth_missing",
+        title="PC lắp xong không có Wi-Fi / Bluetooth thì xử lý thế nào?",
+        pillar="PC Beginner",
+        keywords=("wifi", "wi-fi", "bluetooth", "mang", "mainboard", "card wifi", "usb wifi", "pcie"),
+        phrases=(
+            "khong co wifi",
+            "khong co wi-fi",
+            "khong bat duoc wifi",
+            "mat wifi",
+            "khong co bluetooth",
+            "card wifi",
+            "lap pc xong khong co mang",
+            "pc co san wifi khong",
+            "main khong co wifi",
+        ),
+        related_categories=("Mainboard",),
+        answer=(
+            "Khác với Laptop, **PC để bàn chỉ có sẵn Wi-Fi/Bluetooth khi Mainboard thuộc bản có chữ `WiFi` / `AX` / `AC`** (kèm 2 ăng-ten vặn ở mặt sau). Nếu Mainboard của bạn là bản thường không có Wi-Fi, bạn có **3 cách giải quyết rất gọn**:\n"
+            "1. **Cắm dây mạng LAN (RJ45) trực tiếp từ Modem**: Ổn định nhất, ping thấp nhất khi chơi game, không cần mua thêm gì.\n"
+            "2. **Lắp Card Wi-Fi + Bluetooth PCIe x1 / M.2 E-Key (Khuyên dùng, ~350.000 – 750.000 đ)**: Chọn dòng **Intel AX210 (Wi-Fi 6E + Bluetooth 5.3)** cắm vào khe PCIe x1 ngắn trên Mainboard (cắm thêm dây USB 9-pin lên Mainboard để kích hoạt Bluetooth) và bắt 2 râu ăng-ten phía sau Case.\n"
+            "3. **Dùng USB Wi-Fi nhỏ gọn (~150.000 – 350.000 đ)**: Cắm cổng USB là chạy cho tác vụ văn phòng/học tập cơ bản (lưu ý tránh dùng USB rẻ tiền cho game FPS vì dễ rớt gói tin khi nóng).\n"
+            "- **Mẹo kiểm tra nếu Main ĐÃ có Wi-Fi nhưng không thấy mạng**: Vặn chặt 2 râu ăng-ten đi kèm hộp Mainboard vào đầu đồng phía sau I/O, rồi cài **Driver Wi-Fi / Bluetooth** tải từ trang chủ hãng Mainboard."
+        ),
+        follow_ups=(
+            "Những bước cần làm ngay sau khi cài Windows xong",
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì?",
+            "Lắp thêm SSD mới nhưng Windows không hiện ổ đĩa",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="pc_monitor_selection_guide",
+        title="Hướng dẫn chọn Màn hình chuẩn theo GPU & nhu cầu (1080p / 2K / 4K, Hz, Tấm nền)",
+        pillar="PC Beginner",
+        keywords=("man hinh", "monitor", "1080p", "2k", "1440p", "4k", "144hz", "165hz", "240hz", "ips", "va", "oled"),
+        phrases=(
+            "chon man hinh",
+            "mua man hinh",
+            "man hinh nao cho",
+            "man hinh 1080p hay 2k",
+            "man hinh choi game",
+            "144hz hay 240hz",
+            "tam nen ips hay va",
+            "oled hay ips",
+            "man hinh bao nhieu inch",
+        ),
+        related_categories=("GPU",),
+        answer=(
+            "Để không phí tiền mua card đồ họa mạnh mà bị \"nghẽn\" ở màn hình, bạn cứ ghép theo **3 cặp chuẩn 2026** dưới đây:\n"
+            "- **GPU tầm phổ thông (RTX 3050 / RTX 5050 / RTX 3060 / RTX 4060 / RX 6600)**: Ghép đẹp nhất với màn hình **24 inch Full HD (1920x1080) · tấm nền IPS · 144Hz–180Hz**. Hình sắc nét trên khổ 24\" và giữ FPS cao.\n"
+            "- **GPU tầm trung – cận cao (RTX 5060 Ti 16GB / RTX 4070 / RTX 5070 / RX 9070 / RX 9070 XT)**: Nên lên màn hình **27 inch 2K QHD (2560x1440) · tấm nền Fast IPS hoặc OLED · 165Hz–240Hz**. Đây là \"điểm ngọt\" vừa mượt eSports vừa cực kỳ đã mắt với game AAA & làm đồ họa.\n"
+            "- **GPU Flagship (RTX 5070 Ti / RTX 5080 / RTX 4090 / RTX 5090)**: Khai thác hết sức mạnh trên **27–32 inch 4K UHD (3840x2160) 144Hz–240Hz** hoặc **2K OLED 240Hz–360Hz**.\n"
+            "- **Chọn tấm nền nào?**: **IPS** màu chuẩn, góc nhìn rộng, ít bóng mờ (hợp cả game lẫn đồ họa); **VA** tương phản cao xem phim tối tốt hơn nhưng dễ bị vệt đen khi lia chuột nhanh; **OLED** tương phản vô cực, phản hồi tức thì `0.03ms` cho phân khúc cao cấp.\n"
+            "- **Lưu ý dây cắm**: Luôn ưu tiên dùng dây **DisplayPort (DP)** (hoặc HDMI 2.1) cắm thẳng vào **Card đồ họa rời**, sau đó vào *Windows Display Settings -> Advanced Display* bật đúng tần số quét tối đa (`144Hz/165Hz/240Hz`) thay vì để mặc định `60Hz`!"
+        ),
+        follow_ups=(
+            "RTX 4060 8GB chơi game 2K được không?",
+            "Cắm dây màn hình vào Mainboard hay Card đồ họa?",
+            "Năm 2026 nên mua 16GB hay 32GB RAM?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="pc_ups_surge_protection",
+        title="Dùng PC có cần Bộ lưu điện (UPS) hay Ổ cắm chống sét không?",
+        pillar="PC Power Safety",
+        keywords=("ups", "bo luu dien", "chong set", "cup dien", "mat dien", "sut ap", "o cam"),
+        phrases=(
+            "bo luu dien",
+            "co can ups",
+            "mua ups",
+            "ups cho pc",
+            "o cam chong set",
+            "cup dien dot ngot",
+            "mat dien co hong pc",
+        ),
+        related_categories=("PSU",),
+        answer=(
+            "Cúp điện đột ngột hiếm khi làm cháy ngay linh kiện nếu bạn dùng PSU xịn (`80 Plus Gold/Bronze` có đủ mạch bảo vệ `OVP/UVP/SCP`), nhưng rất dễ gây **lỗi Win, hỏng file đang làm dở hoặc lỗi firmware SSD** khi đang ghi dữ liệu.\n"
+            "- **Khi nào NÊN mua UPS (Bộ lưu điện)?**: Khu vực nhà bạn hay cúp điện/nhảy CB, bạn hay **update BIOS**, **render/lập trình/kế toán** chưa kịp lưu bài, hoặc dùng dàn PC đắt tiền (**RTX 5070 / 5080 / 5090**).\n"
+            "- **Cách tính công suất UPS không bị ngắt khi cúp điện (Cực quan trọng)**: Hệ số công suất (`Power Factor`) của UPS phổ thông chỉ khoảng `0.6`. Hãy tính **Công suất thực (W) của UPS = `VA × 0.6`** và chọn lớn hơn tổng tải PC + Màn hình:\n"
+            "  - Dàn **500W–650W** (tải thực khi chơi game ~350W + màn hình ~40W): chọn UPS tối thiểu **1000VA (~600W)**.\n"
+            "  - Dàn **850W–1000W (RTX 5080 / 5090)**: chọn UPS **1500VA–2000VA (~900W–1200W)** sóng **Pure Sine Wave (Sin chuẩn)** để tương thích tốt với nguồn `Active PFC`.\n"
+            "- **Tối thiểu nếu chưa mua UPS**: Dùng ổ cắm chịu tải tốt (>=2500W) có cầu chì/MCB ngắt quá tải và cắm nối đất (hoặc ổ cắm chống xung sét), tuyệt đối không cắm chung với tủ lạnh, lò vi sóng hay ấm siêu tốc."
+        ),
+        follow_ups=(
+            "Máy tự sập nguồn khi chơi game hoặc chạy tải nặng",
+            "Khi nào nên cập nhật BIOS và cách flash an toàn?",
+            "Cách tính công suất Nguồn (PSU) an toàn và chọn chuẩn 80 Plus",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="pc_beep_codes_and_beginner_mistakes",
+        title="7 lỗi người mới hay gặp khi lần đầu tự lắp PC & cách đọc tiếng Bíp báo lỗi",
+        pillar="PC Troubleshooting",
+        keywords=("keu bip", "tieng bip", "moi lap pc", "nguoi moi", "sai lam", "chua biet gi", "lan dau"),
+        phrases=(
+            "keu bip",
+            "tieng bip",
+            "main keu bip",
+            "loi nguoi moi lap pc",
+            "sai lam khi tu lap pc",
+            "chua biet gi ve pc",
+            "lan dau lap pc can luu y gi",
+        ),
+        related_categories=("Mainboard", "RAM", "PSU", "Case"),
+        answer=(
+            "Nếu bạn **lần đầu tìm hiểu hoặc tự lắp PC**, nắm trước **5 sai lầm phổ biến nhất** dưới đây sẽ giúp máy boot lên hình ngay lần đầu:\n"
+            "1. **Cắm nhầm dây màn hình lên Mainboard**: Khi máy đã lắp Card đồ họa rời (RTX/RX), **luôn cắm dây HDMI/DisplayPort vào cổng dưới của Card rời**.\n"
+            "2. **Chưa ấn mạnh RAM hết ngàm hoặc quên gạt công tắc PSU (`I/O`)**: RAM DDR4/DDR5 cần ấn đều hai đầu đến khi chốt kêu *tách*; nguồn phải gạt từ `O` sang `I`.\n"
+            "3. **Cắm nhầm dây `CPU (4+4 pin)` với `PCIe GPU (6+2 pin)`**: Hai đầu khác rãnh khóa; chỉ cắm dây ghi `CPU/EPS` lên góc trên trái Mainboard và `PCIe` vào GPU.\n"
+            "4. **Quên bóc tem nilon mặt đồng tản nhiệt / quên siết ốc Standoff Case**: Gây quá nhiệt 95–100°C hoặc chập mặt lưng Mainboard.\n"
+            "5. **Chưa bật `XMP/EXPO` trong BIOS & để màn hình ở `60Hz`**: Làm RAM và màn hình chỉ chạy một nửa hiệu năng thật.\n"
+            "- **Cách đọc tiếng Bíp (nếu Mainboard có gắn loa Buzzer nhỏ)**:\n"
+            "  - **1 bíp ngắn**: Máy vượt qua kiểm tra POST bình thường.\n"
+            "  - **3 bíp dài / bíp ngắn lặp lại (hoặc sáng đèn `DRAM`)**: Lỏng/bẩn chân RAM — tháo ra lau nhẹ chân đồng, thử từng thanh ở khe `A2/B2`.\n"
+            "  - **1 bíp dài + 2–3 bíp ngắn (hoặc sáng đèn `VGA`)**: Lỏng khe Card đồ họa hoặc thiếu dây nguồn phụ GPU.\n"
+            "  - **5 bíp liên tục (hoặc sáng đèn `CPU`)**: CPU lắp chưa khít, thiếu dây `CPU 8-pin`, hoặc Mainboard đời cũ cần update BIOS."
+        ),
+        follow_ups=(
+            "Bật máy quạt quay nhưng không lên hình thì kiểm tra gì?",
+            "Tự lắp PC có khó không và cần chuẩn bị dụng cụ gì?",
+            "Đề xuất 1 cấu hình PC khoảng 15 triệu và giá tiền từng linh kiện",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="iot_board_selection_beginner",
+        title="Người mới học IoT nên chọn Arduino, ESP32, STM32 hay Raspberry Pi 5?",
+        pillar="IoT Beginner",
+        keywords=("iot", "esp32", "arduino", "raspberry", "stm32", "jetson", "moi hoc", "chon bo mach"),
+        phrases=(
+            "moi hoc iot",
+            "chua biet gi ve iot",
+            "chon bo mach iot",
+            "nen chon esp32 hay arduino",
+            "esp32 hay arduino",
+            "esp32 khac gi arduino",
+            "arduino hay raspberry pi",
+            "raspberry pi khac gi esp32",
+            "bat dau hoc iot",
+        ),
+        related_categories=("IoT",),
+        answer=(
+            "Nếu bạn **mới bắt đầu làm quen với IoT (Internet of Things)**, bạn có thể chọn đúng bo mạch theo mục tiêu thay vì mua nhầm:\n"
+            "| Bo mạch | Điểm mạnh cốt lõi | Phù hợp cho ai? | Mức giá tham khảo |\n"
+            "| --- | --- | --- | --- |\n"
+            "| **Arduino Uno / Nano** | Cực dễ học, logic `5V` bền, hàng nghìn code mẫu cơ bản | Học nhập môn C/C++, bật tắt LED, đọc cảm biến cơ bản (**chưa có Wi-Fi/Bluetooth sẵn**) | ~120.000 – 250.000 đ |\n"
+            "| **ESP32 / ESP32-S3 (Khuyên dùng nhất cho IoT)** | Có **Wi-Fi + Bluetooth sẵn**, chip nhanh hơn Arduino nhiều lần, nạp code qua **Arduino IDE** giống hệt Arduino | Làm **nhà thông minh, tưới cây tự động, gửi dữ liệu lên Web/App/Blynk/MQTT** | ~120.000 – 280.000 đ |\n"
+            "| **Raspberry Pi 5** | Là **máy tính Linux thu nhỏ (4GB–16GB RAM)** có HDMI, USB, LAN, PCIe | Làm Home Assistant Server, camera nhận diện nhẹ, gateway IoT đa tác vụ (**tốn điện hơn và đắt hơn vi điều khiển**) | ~1.500.000 – 2.100.000 đ |\n"
+            "| **Jetson Orin Nano Super** | Tăng tốc **AI / Computer Vision GPU 8GB** | Nhận diện khuôn mặt, biển số xe, chạy mô hình AI Edge tốc độ cao | ~6.800.000 đ |\n"
+            "- **Lời khuyên thực tế cho người mới**: Mua **ESP32 / ESP32-S3 DevKit** làm bo mạch chính — vừa rẻ, vừa có sẵn Wi-Fi để điều khiển qua điện thoại, và lập trình cực dễ."
+        ),
+        follow_ups=(
+            "Muốn làm mạch tưới cây tự động / IoT cơ bản cần mua những gì?",
+            "Cắm ESP32 vào máy tính không nhận cổng COM thì xử lý sao?",
+            "Raspberry Pi 5 có những phiên bản nào và giá bao nhiêu?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="iot_starter_project_kit",
+        title="Checklist linh kiện cần mua khi tự lắp một thiết bị IoT (Tưới cây, Nhà thông minh, Giám sát)",
+        pillar="IoT Beginner",
+        keywords=("lap thiet bi iot", "lam mach iot", "tuoi cay", "nha thong minh", "smart home", "can mua gi", "can mua nhung gi", "breadboard", "relay", "cam bien"),
+        phrases=(
+            "lap thiet bi iot",
+            "lam mach iot",
+            "lam mach tuoi cay",
+            "du an iot",
+            "tuoi cay tu dong",
+            "can mua nhung gi",
+            "do nhiet do do am",
+            "bat tat den tu xa",
+            "nha thong minh esp32",
+            "can mua gi de lam iot",
+            "linh kien lam iot",
+            "smart home cho nguoi moi",
+            "mach canh bao gas",
+        ),
+        related_categories=("IoT",),
+        answer=(
+            "Để tự lắp hoàn chỉnh **1 thiết bị IoT đầu tay cho người mới** (ví dụ: *tưới cây tự động, đo nhiệt độ–độ ẩm phòng gửi lên điện thoại, hay bật/tắt đèn qua Wi-Fi*) **mà chưa cần biết hàn mạch**, bạn chuẩn bị đúng **5 nhóm đồ** sau:\n"
+            "1. **Bộ não (Vi điều khiển có Wi-Fi)**: **ESP32 DevKit / ESP32-S3** (tặng hoặc mua kèm dây **USB truyền được dữ liệu** — tránh dây sạc chỉ có 2 lõi nguồn).\n"
+            "2. **Phụ kiện cắm thử không cần hàn**: **1 Breadboard 400–830 lỗ** + **1 bó dây cắm Jumper** đủ 3 loại (*Đực–Đực, Đực–Cái, Cái–Cái*).\n"
+            "3. **Cảm biến đầu vào (chọn theo bài toán)**:\n"
+            "   - Đo nhiệt độ & độ ẩm không khí: **DHT22** hoặc **BME280** *(giao tiếp I2C, dùng nguồn `3.3V`)*.\n"
+            "   - Tưới cây tự động: **Cảm biến độ ẩm đất điện dung** *(nên mua loại Capacitive chống ăn mòn)*.\n"
+            "   - Bật đèn theo chuyển động / cảnh báo gas: **HC-SR501 (PIR)** / **MQ-2**.\n"
+            "4. **Khối điều khiển thiết bị (Đầu ra)**: **Module Relay 5V** (có opto cách ly nếu đóng ngắt bơm/đèn) + **Máy bơm mini 5V/12V** (hoặc **Servo SG90**, màn hình **OLED 0.96\" I2C** xem thông số tại chỗ).\n"
+            "5. **Nguồn cấp riêng cho tải nặng**: Nếu điều khiển **máy bơm, động cơ hoặc nhiều Servo**, **KHÔNG lấy nguồn trực tiếp từ chân 3.3V/5V của ESP32** — hãy dùng Adapter `5V 2A` hoặc `12V` riêng cho bơm/Relay và **nối chung dây GND (`Common GND`)** với ESP32."
+        ),
+        follow_ups=(
+            "An toàn điện áp logic 3.3V vs 5V cho ESP32, STM32 và Raspberry Pi",
+            "Mạch ESP32 bật Wi-Fi hoặc đóng Relay bị tự reset (Brownout) phải làm sao?",
+            "Cách nối dây cảm biến I2C / UART với ESP32 không bị nhầm chân",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="iot_esp32_upload_com_error",
+        title="Khắc phục lỗi cắm ESP32 / Arduino vào máy tính không nhận cổng COM / không nạp được code",
+        pillar="IoT Troubleshooting",
+        keywords=("cong com", "ch340", "cp2102", "nap code", "failed to connect", "esp32", "arduino"),
+        phrases=(
+            "khong nhan cong com",
+            "khong nap duoc code",
+            "failed to connect",
+            "loi nap code esp32",
+            "loi nap code arduino",
+            "khong thay cong com",
+            "driver ch340",
+            "driver cp2102",
+            "cam esp32 khong nhan",
+        ),
+        related_categories=("IoT",),
+        answer=(
+            "Lỗi **cắm ESP32 / Arduino vào Windows nhưng Arduino IDE / PlatformIO không hiện cổng COM** hoặc báo `Failed to connect to ESP32: Timed out...` chiếm 90% rắc rối của người mới. Bạn kiểm tra đúng **4 bước** sau:\n"
+            "1. **Thay dây cáp USB truyền dữ liệu (Nguyên nhân số 1)**: Rất nhiều dây USB kèm sạc dự phòng hoặc quạt mini **chỉ có 2 dây nguồn (chỉ sáng đèn LED nguồn trên bo mạch chứ không truyền data)**. Hãy thử dây cáp điện thoại/máy ảnh có truyền dữ liệu qua máy tính.\n"
+            "2. **Cài đúng Driver USB-to-UART**: Nhìn vào con chip vuông nhỏ ngay gần cổng USB trên mạch ESP32/Arduino rồi mở *Device Manager -> Ports (COM & LPT)*:\n"
+            "   - Chip ghi **`CP2102`** -> Cài *Silicon Labs CP210x Universal Windows Driver*.\n"
+            "   - Chip ghi **`CH340` / `CH341`** -> Cài *WCH CH340/CH341 SER Driver*.\n"
+            "   - Chip **`CH9102`** -> Cài driver *WCH CH343/CH9102*.\n"
+            "3. **Giữ nút `BOOT` khi nạp ESP32**: Khi Arduino IDE hiện dòng `Connecting........_____`, nhấn giữ nút **`BOOT`** trên mạch ~2 giây (nếu vẫn không ăn, giữ `BOOT` -> bấm nhả nút `EN/RST` -> rồi thả `BOOT`) để đưa chip vào chế độ Bootloader.\n"
+            "4. **Rút bớt dây cắm ở chân `RX0 / TX0 / GPIO12`**: Với ESP32, nếu đang cắm module vào chân `GPIO0 / GPIO2 / GPIO12` hoặc `TX0/RX0`, mạch có thể bị treo khi nạp — hãy rút dây cảm biến ra nạp xong rồi cắm lại."
+        ),
+        follow_ups=(
+            "Mạch ESP32 bật Wi-Fi hoặc đóng Relay bị tự reset (Brownout) phải làm sao?",
+            "An toàn điện áp logic 3.3V vs 5V cho ESP32, STM32 và Raspberry Pi",
+            "Cách nối dây cảm biến I2C / UART với ESP32",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="iot_brownout_reset_and_common_gnd",
+        title="Sửa lỗi ESP32 / mạch IoT bị tự reset (Brownout Detector), sụt áp & cách nối chung GND",
+        pillar="IoT Power Safety",
+        keywords=("brownout", "reset", "sut ap", "common gnd", "noi mass", "relay", "servo", "may bom", "esp32"),
+        phrases=(
+            "brownout",
+            "esp32 tu reset",
+            "mach iot tu reset",
+            "dong relay la tu reset",
+            "la tu reset",
+            "tu reset",
+            "sut ap khi bat wifi",
+            "common gnd",
+            "noi chung mass",
+            "noi mass",
+            "relay lam reset",
+            "cap nguon cho servo",
+            "cap nguon cho may bom",
+        ),
+        related_categories=("IoT",),
+        answer=(
+            "Khi thấy màn hình Serial báo **`Brownout detector was triggered`** hoặc mạch tự khởi động lại ngay lúc bật **Wi-Fi**, kích **Relay**, hoặc quay **Servo / Máy bơm**, nguyên nhân luôn nằm ở **sụt áp nguồn** và **nhiễu từ tải cảm ứng**:\n"
+            "1. **Tách nguồn cho động cơ, Servo và Relay**:\n"
+            "   - Cổng USB laptop chỉ cấp dòng `500mA`, trong khi ESP32 lúc phát Wi-Fi đã ăn xung đỉnh `300–500mA`. Nếu gắn thêm Servo/Relay/Bơm vào chân `5V/VIN` của ESP32 -> áp tụt xuống dưới `4.2V` khiến mạch tự reset.\n"
+            "   - **Cách đấu chuẩn**: Dùng Adapter/Pin riêng (`5V 2A–3A` cho Servo/Relay, `12V` cho bơm 12V) cấp thẳng vào chân nguồn của Relay/Động cơ; ESP32 cấp nguồn riêng (hoặc từ mạch hạ áp ổn định).\n"
+            "2. **Bắt buộc nối chung Mass (`Common GND`)**:\n"
+            "   - Khi dùng 2 nguồn khác nhau (VD: ESP32 cắm USB máy tính, Servo/Cảm biến dùng Adapter 5V ngoài), bạn **phải nối 1 dây từ chân `GND` của ESP32 thông với cực Âm (`GND`) của nguồn ngoài**, nếu không tín hiệu điều khiển sẽ sai lệch hoặc chập chờn.\n"
+            "3. **Chống nhiễu dội ngược từ cuộn dây Relay/Bơm**: Nếu điều khiển tải AC 220V hoặc bơm DC, lắp thêm tụ lọc `100uF–470uF` song song đường `5V–GND` gần ESP32 và đi dây tín hiệu xa dây điện 220V."
+        ),
+        follow_ups=(
+            "An toàn điện áp logic 3.3V vs 5V cho ESP32, STM32 và Raspberry Pi",
+            "Cắm ESP32 vào máy tính không nhận cổng COM thì xử lý sao?",
+            "Chọn chạy AI cục bộ: NVIDIA Jetson Edge vs PC lắp GPU RTX",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="iot_protocols_i2c_spi_uart_wiring",
+        title="Hướng dẫn nối dây cảm biến IoT chuẩn I2C, UART (TX/RX) và SPI cho người mới",
+        pillar="IoT Wiring",
+        keywords=("i2c", "spi", "uart", "sda", "scl", "tx", "rx", "cam bien", "dht22", "oled", "noi day"),
+        phrases=(
+            "noi cam bien i2c",
+            "giao tiep i2c",
+            "sda scl",
+            "tx rx",
+            "noi day cam bien",
+            "giao tiep uart",
+            "giao tiep spi",
+            "cach noi dht22",
+            "cach noi cam bien",
+            "i2c khac gi spi",
+        ),
+        related_categories=("IoT",),
+        answer=(
+            "Khi nối cảm biến với **ESP32 / Arduino / Raspberry Pi**, chỉ cần phân biệt đúng **3 chuẩn dây phổ biến nhất** là gần như không bao giờ cắm nhầm:\n"
+            "1. **Chuẩn `I2C` (OLED 0.96\", BME280, MPU6050, LCD I2C)** — chỉ cần 4 dây, dùng chung bus được nhiều thiết bị:\n"
+            "   - `VCC` -> `3.3V` (ưu tiên cho ESP32/RPi) | `GND` -> `GND`\n"
+            "   - `SDA` -> `SDA` (**nối thẳng**: trên Arduino Uno là `A4`, ESP32 mặc định là `GPIO 21`, RPi là `GPIO 2`)\n"
+            "   - `SCL` -> `SCL` (**nối thẳng**: Arduino Uno `A5`, ESP32 mặc định `GPIO 22`, RPi `GPIO 3`).\n"
+            "2. **Chuẩn `UART` (Module GPS, SIM 4G, cảm biến bụi, mạch Bluetooth ngoài)** — **BẮT BUỘC ĐẤU CHÉO**:\n"
+            "   - Chân **`TX` (truyền)** của cảm biến nối vào chân **`RX` (nhận)** của vi điều khiển, và **`RX` của cảm biến nối vào `TX` của vi điều khiển** (kèm nối chung `GND`).\n"
+            "3. **Chuẩn `SPI` (Thẻ nhớ microSD, màn hình TFT màu, RFID RC522)** — tốc độ rất nhanh:\n"
+            "   - Nối thẳng `MOSI->MOSI`, `MISO->MISO`, `SCK->SCK`, và chân chọn thiết bị `CS/SS` vào 1 chân GPIO bất kỳ (ví dụ `GPIO 5` trên ESP32).\n"
+            "- **Mẹo kiểm tra nhanh cảm biến I2C không chạy**: Chạy đoạn code *I2C Scanner* — nếu không thấy địa chỉ (`0x3C` cho OLED, `0x76/0x77` cho BME280), hãy kiểm tra ngược 2 dây `SDA/SCL` hoặc dây `GND` cắm lỏng trên breadboard."
+        ),
+        follow_ups=(
+            "An toàn điện áp logic 3.3V vs 5V cho ESP32, STM32 và Raspberry Pi",
+            "Mạch ESP32 bật Wi-Fi hoặc đóng Relay bị tự reset phải làm sao?",
+            "Người mới học IoT nên chọn ESP32, Arduino hay Raspberry Pi 5?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="iot_raspberry_pi_5_setup",
+        title="Hướng dẫn nguồn cấp, tản nhiệt và cài đặt ban đầu cho Raspberry Pi 5",
+        pillar="IoT & Edge",
+        keywords=("raspberry pi 5", "rpi 5", "5v 5a", "pd 27w", "low voltage", "active cooler", "imager", "nvme"),
+        phrases=(
+            "cai dat raspberry pi",
+            "cai he dieu hanh cho raspberry pi",
+            "raspberry pi 5 can nguon gi",
+            "nguon cho raspberry pi",
+            "low voltage raspberry pi",
+            "raspberry pi 5 co nong khong",
+            "bat dau voi raspberry pi 5",
+        ),
+        related_categories=("IoT",),
+        answer=(
+            "**Raspberry Pi 5** mạnh hơn Pi 4 gấp 2–3 lần nhờ chip Broadcom BCM2712, nhưng cũng yêu cầu chuẩn nguồn và tản nhiệt khắt khe hơn hẳn các đời cũ:\n"
+            "1. **Bộ nguồn chuẩn (Rất quan trọng)**: Pi 5 yêu cầu chuẩn **USB-C PD `5V - 5A` (27W)** chính hãng. Nếu bạn cắm củ sạc điện thoại `5V-3A` thông thường, hệ thống vẫn chạy nhưng sẽ báo cảnh báo **`Low Voltage`**, bóp dòng cấp cho cổng USB (chỉ còn `600mA` — không đủ chạy ổ cứng SSD/camera cắm USB) hoặc tự tắt khi tải nặng.\n"
+            "2. **Tản nhiệt**: Khuyến nghị gắn **Active Cooler** (tản nhôm kèm quạt tản nhiệt PWM chính thức) hoặc vỏ Case có quạt tản trực tiếp lên chip BCM2712, vì Pi 5 đạt 75–85°C rất nhanh khi xử lý video/Docker nếu chạy trần.\n"
+            "3. **Cài hệ điều hành & Lưu trữ**: Tải phần mềm **`Raspberry Pi Imager`** trên máy tính Windows/Mac để ghi **Raspberry Pi OS (64-bit)** (hoặc Ubuntu / Home Assistant) ra thẻ microSD `U3 / A2` (>=32GB) hoặc nâng cấp cắm **SSD M.2 NVMe** qua board chuyển **HAT PCIe** gắn dưới/trên mạch.\n"
+            "4. **Lưu ý an toàn chân GPIO**: Tất cả 40 chân GPIO của Pi 5 đều dùng mức logic **`3.3V`** — **không nối trực tiếp tín hiệu `5V`** vào chân GPIO kẻo cháy chip SoC."
+        ),
+        follow_ups=(
+            "Raspberry Pi 5 có những bản RAM nào và giá bao nhiêu?",
+            "An toàn điện áp logic 3.3V vs 5V cho mạch IoT",
+            "Chọn chạy AI cục bộ: NVIDIA Jetson Edge vs PC lắp GPU RTX",
         ),
     ),
 )

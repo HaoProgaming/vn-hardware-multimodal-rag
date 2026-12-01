@@ -1024,5 +1024,130 @@ class TestPackagingAndThesisChapters(unittest.TestCase):
             self.assertTrue(p.is_file() and p.stat().st_size > 500, f"Missing thesis chapter: {fn}")
 
 
+class TestContextContinuityDomainFilterIoTAndSidebar(unittest.TestCase):
+    def test_exact_5090_continuity_domain_filter_iot_kb_and_ram_sessions(self) -> None:
+        import urllib.request
+        from src.app.domain_filter import classify_domain
+
+        # 1. Dedicated PC & IoT domain filter verification
+        self.assertEqual(classify_domain("giá 5090").domain, "IN_DOMAIN_PC")
+        self.assertEqual(classify_domain("lắp PC xong không có Wi-Fi").domain, "IN_DOMAIN_PC")
+        self.assertEqual(classify_domain("chọn bàn phím cơ switch nào gõ êm làm việc?").domain, "IN_DOMAIN_PC")
+        self.assertEqual(classify_domain("mình chưa biết gì về IoT muốn làm mạch tưới cây").domain, "IN_DOMAIN_IOT")
+        self.assertEqual(classify_domain("cảm biến siêu âm HC-SR04 nối ESP32").domain, "IN_DOMAIN_IOT")
+        self.assertEqual(classify_domain("cái tối ưu nhất", has_active_context=True, last_domain="IN_DOMAIN_PC").domain, "CONTEXTUAL_FOLLOWUP")
+        self.assertEqual(classify_domain("build cái tối ưu nhất", has_active_context=True, last_domain="IN_DOMAIN_PC").domain, "IN_DOMAIN_PC")
+        self.assertEqual(classify_domain("viết bài văn tả con mèo", has_active_context=True, last_domain="IN_DOMAIN_PC").domain, "OUT_OF_DOMAIN")
+        self.assertEqual(classify_domain("thời tiết hôm nay sao").domain, "OUT_OF_DOMAIN")
+
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        try:
+            # 2. Exact user 5090 multi-turn replay -> NEVER drops back to RTX 5060!
+            r1 = svc.public_chat(query_text="giá 5090", session_id="u-5090")
+            self.assertIn("RTX 5090", r1["answer"])
+
+            r2 = svc.public_chat(query_text="build một bộ pc", session_id="u-5090")
+            self.assertIn("RTX 5090", r2["answer"])
+            self.assertIn("hỏi thêm", r2["answer"].lower())
+
+            r3 = svc.public_chat(query_text="build cái tối ưu nhất", session_id="u-5090")
+            self.assertIn("RTX 5090", r3["answer"])
+            self.assertNotIn("RTX 5060", r3["answer"])
+            self.assertIn("1000W", r3["answer"])
+            self.assertIn("5/5 Đạt", r3["answer"])
+
+            r4 = svc.public_chat(query_text="build 1 bộ cho 5090", session_id="u-5090-direct")
+            self.assertIn("RTX 5090", r4["answer"])
+            self.assertNotIn("RTX 5060", r4["answer"])
+            self.assertIn("5/5 Đạt", r4["answer"])
+
+            r4_psu = svc.public_chat(query_text="nguồn trong bộ trên có đủ chạy không?", session_id="u-5090-direct")
+            self.assertIn("W", r4_psu["answer"])
+
+            # Conflicting small budget overrides prior 5090 focus instead of locking 70tr GPU
+            svc.public_chat(query_text="giá 5090", session_id="u-5090-small")
+            r_small = svc.public_chat(query_text="build pc 10 triệu chơi game nhẹ, chốt luôn", session_id="u-5090-small")
+            self.assertNotIn("RTX 5090", r_small["answer"])
+            self.assertIn("5/5 Đạt", r_small["answer"])
+
+            # 3. Beginner PC & IoT playbook entries + out-of-catalog open QA + OOD mid-chat
+            kb_checks = [
+                ("lắp PC xong không có wifi thì làm sao?", "ax210"),
+                ("chọn màn hình nào cho RTX 5060?", "144hz"),
+                ("dùng PC có cần bộ lưu điện UPS không?", "pure sine wave"),
+                ("máy mới lắp bật lên kêu bíp bíp không lên hình", "bíp"),
+                ("mới học IoT nên chọn ESP32 hay Arduino?", "esp32"),
+                ("muốn làm mạch tưới cây tự động IoT cần mua những gì?", "breadboard"),
+                ("cắm ESP32 vào máy tính không nhận cổng COM", "ch340"),
+                ("mạch ESP32 bật Wi-Fi bị tự reset brownout", "common gnd"),
+                ("nối dây cảm biến I2C và UART thế nào?", "sda"),
+                ("cài hệ điều hành cho Raspberry Pi 5 cần nguồn bao nhiêu?", "5v - 5a"),
+                ("chọn bàn phím cơ switch nào gõ êm làm việc?", "linear"),
+                ("cảm biến siêu âm HC-SR04 nối ESP32 lưu ý điện áp gì?", "3.3v"),
+            ]
+            for q, expected in kb_checks:
+                ans = svc.public_chat(query_text=q, session_id="u-kb-all")["answer"].lower()
+                self.assertIn(expected, ans, f"Missing '{expected}' for: {q}")
+
+            self.assertIn("chưa có thông tin chính xác", svc.public_chat(query_text="viết bài văn tả con mèo", session_id="u-5090")["answer"].lower())
+
+            # 4. In-memory UI sidebar session endpoints (RAM-only, cleared on close())
+            sessions_before = svc.list_public_sessions()
+            self.assertTrue(any(s["session_id"] == "u-5090" for s in sessions_before))
+            hist = svc.get_public_session("u-5090")
+            self.assertIsNotNone(hist)
+            self.assertGreaterEqual(len(hist["messages"]), 6)
+
+            server, srv_svc, _ = create_standalone_server(host="127.0.0.1", port=0, mode="local_verify", portal="all")
+            try:
+                th = threading.Thread(target=server.serve_forever, daemon=True)
+                th.start()
+                port = server.server_address[1]
+                base = f"http://127.0.0.1:{port}"
+
+                # Chat in two separate sessions over HTTP
+                for sid, msg in (("sb-a", "giá 5090"), ("sb-b", "mới học IoT nên chọn ESP32 hay Arduino?")):
+                    req = urllib.request.Request(
+                        f"{base}/api/v1/chat",
+                        data=json.dumps({"query_text": msg, "session_id": sid}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        self.assertEqual(resp.status, 200)
+
+                with urllib.request.urlopen(f"{base}/api/v1/sessions", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200)
+                    sb_data = json.loads(resp.read().decode("utf-8"))
+                    sids = {s["session_id"] for s in sb_data["sessions"]}
+                    self.assertIn("sb-a", sids)
+                    self.assertIn("sb-b", sids)
+
+                with urllib.request.urlopen(f"{base}/api/v1/sessions/sb-a", timeout=10) as resp:
+                    self.assertEqual(resp.status, 200)
+                    one = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(len(one["session"]["messages"]), 2)
+
+                del_req = urllib.request.Request(f"{base}/api/v1/sessions/sb-b", method="DELETE")
+                with urllib.request.urlopen(del_req, timeout=10) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertTrue(json.loads(resp.read().decode("utf-8"))["deleted"])
+
+                with urllib.request.urlopen(f"{base}/api/v1/sessions", timeout=10) as resp:
+                    sids_after = {s["session_id"] for s in json.loads(resp.read().decode("utf-8"))["sessions"]}
+                    self.assertNotIn("sb-b", sids_after)
+                    self.assertIn("sb-a", sids_after)
+
+                # Closing server wipes RAM-only history completely
+                srv_svc.close()
+                self.assertEqual(srv_svc.list_public_sessions(), [])
+            finally:
+                server.shutdown()
+                server.server_close()
+                srv_svc.close()
+        finally:
+            svc.close()
+
+
 if __name__ == "__main__":
     unittest.main()

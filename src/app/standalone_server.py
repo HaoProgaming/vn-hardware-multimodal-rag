@@ -23,6 +23,7 @@ import json
 from pathlib import Path
 import socket
 from typing import Any
+import urllib.parse
 
 from src.app.auth import AdminAuthManager
 from src.app.service import MultimodalAssistantService
@@ -156,6 +157,25 @@ def create_standalone_server(
                 self._send_json(service.public_health())
                 return
 
+            if path == "/api/v1/sessions":
+                if portal == "admin":
+                    self._send_json({"error": "Not found"}, code=404)
+                    return
+                self._send_json({"sessions": service.list_public_sessions()})
+                return
+
+            if path.startswith("/api/v1/sessions/"):
+                if portal == "admin":
+                    self._send_json({"error": "Not found"}, code=404)
+                    return
+                sid = urllib.parse.unquote(path[len("/api/v1/sessions/") :]).strip("/")
+                sess = service.get_public_session(sid) if sid else None
+                if sess is None:
+                    self._send_json({"error": "Session not found"}, code=404)
+                    return
+                self._send_json({"session": sess})
+                return
+
             if path == "/api/v1/admin/session":
                 if portal == "chat":
                     self._send_json({"error": "Not found"}, code=404)
@@ -263,6 +283,18 @@ def create_standalone_server(
                 self._send_json(payload)
                 return
 
+            self._send_json({"error": "Not found"}, code=404)
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            path = self.path.split("?", 1)[0]
+            if path.startswith("/api/v1/sessions/"):
+                if portal == "admin":
+                    self._send_json({"error": "Not found"}, code=404)
+                    return
+                sid = urllib.parse.unquote(path[len("/api/v1/sessions/") :]).strip("/")
+                deleted = service.delete_public_session(sid) if sid else False
+                self._send_json({"deleted": deleted, "session_id": sid})
+                return
             self._send_json({"error": "Not found"}, code=404)
 
         def log_message(self, format: str, *args: object) -> None:

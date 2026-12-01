@@ -382,6 +382,18 @@ class MultimodalAssistantService:
             "figures": self.get_allowed_figures(),
         }
 
+    def list_public_sessions(self) -> list[dict[str, Any]]:
+        """Lists active RAM-only conversation threads for the Gemini-style sidebar."""
+        return self.advisor.memory.list_sessions()
+
+    def get_public_session(self, session_id: str) -> dict[str, Any] | None:
+        """Returns stored message history for an in-memory conversation thread."""
+        return self.advisor.memory.get_session_history(session_id)
+
+    def delete_public_session(self, session_id: str) -> bool:
+        """Removes a single RAM-only conversation thread."""
+        return self.advisor.memory.delete_session(session_id)
+
     def public_chat(
         self,
         query_text: str = "",
@@ -400,6 +412,7 @@ class MultimodalAssistantService:
             audio_filename=audio_filename,
             session_id=session_id,
             system_variant="P",
+            record_history=True,
         )
         clean_citations = [
             {
@@ -427,6 +440,7 @@ class MultimodalAssistantService:
         audio_filename: str | None = None,
         session_id: str | None = None,
         system_variant: str = "P",
+        record_history: bool = False,
     ) -> dict[str, Any]:
         """Handles multimodal user query (text + optional image + optional audio)."""
         tmp_files: list[str] = []
@@ -629,6 +643,14 @@ class MultimodalAssistantService:
                     "approx_context_tokens": ctx_tokens,
                 }
             )
+            if record_history:
+                self.advisor.memory.append_ui_exchange(
+                    session_id=payload["session_id"],
+                    user_text=effective_query,
+                    assistant_payload=payload,
+                    has_image=bool(image_bytes),
+                    image_filename=image_filename or "",
+                )
             return payload
         finally:
             for p in tmp_files:
@@ -639,6 +661,7 @@ class MultimodalAssistantService:
                         pass
 
     def close(self) -> None:
+        self.advisor.memory.clear_all_sessions()
         with self._lock:
             for pipe in self._pipelines.values():
                 pipe.close()
