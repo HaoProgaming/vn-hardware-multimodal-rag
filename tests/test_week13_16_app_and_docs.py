@@ -1149,5 +1149,100 @@ class TestContextContinuityDomainFilterIoTAndSidebar(unittest.TestCase):
             svc.close()
 
 
+class TestScreenshotDdr5CritiqueAndModernBuilds(unittest.TestCase):
+    """Regression tests for screenshot DDR5/DDR6 critique, modern flagship defaults, swaps & amnesia guard."""
+
+    def test_screenshot_replay_ddr5_critique_swaps_and_amnesia_guard(self) -> None:
+        from src.app.smart_advisor import self_check_llm_answer
+
+        # 1. Amnesia & unit-hallucination guard
+        self.assertEqual(
+            self_check_llm_answer(
+                "Chào bạn! Bạn có thể cho biết thêm về nhu cầu sử dụng của mình không? "
+                "Tôi sẽ giúp bạn xây dựng một cấu hình phù hợp hơn nữa."
+            ),
+            "",
+        )
+        self.assertEqual(self_check_llm_answer("Giá của NVIDIA RTX 5050 là 130W."), "")
+        self.assertEqual(
+            self_check_llm_answer("Chào bạn! Chuẩn DDR5 đạt băng thông cao hơn DDR4.", has_prior_turns=True),
+            "Chuẩn DDR5 đạt băng thông cao hơn DDR4.",
+        )
+
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        try:
+            # 2. Exact screenshot flow: giá 5090 -> build một bộ pc -> build cái tối ưu nhất -> DDR5/6 critique
+            svc.public_chat(query_text="giá 5090", session_id="ss-5090")
+            svc.public_chat(query_text="build một bộ pc", session_id="ss-5090")
+            r_opt = svc.public_chat(query_text="build cái tối ưu nhất", session_id="ss-5090")
+            ans_opt = r_opt["answer"]
+            self.assertIn("RTX 5090", ans_opt)
+            self.assertIn("DDR5", ans_opt)
+            self.assertNotIn("DDR4", ans_opt)
+            self.assertIn("360", ans_opt)
+            self.assertNotIn("A13 240", ans_opt)
+            self.assertFalse(any("Nâng RAM lên 32GB" in s for s in r_opt.get("suggestions", [])))
+
+            r_crit = svc.public_chat(
+                query_text="sao k lấy ram ddr 5 hay 6 gì đó lấy ram đời cũ v",
+                session_id="ss-5090",
+            )
+            ans_crit = r_crit["answer"]
+            self.assertNotIn("cho biết thêm về nhu cầu", ans_crit.lower())
+            self.assertIn("DDR5", ans_crit)
+            self.assertIn("DDR6", ans_crit)
+            self.assertIn("GDDR7", ans_crit)
+
+            # 3. Whole-build rationale & AMD swap on RTX 5090 build must keep RTX 5090 + DDR5
+            r_why = svc.public_chat(
+                query_text="Giải thích lý do chọn từng linh kiện trong cấu hình này",
+                session_id="ss-5090",
+            )
+            self.assertIn("RTX 5090", r_why["answer"])
+            self.assertIn("Chống nghẽn cổ chai", r_why["answer"])
+
+            r_amd = svc.public_chat(
+                query_text="Đổi sang nền tảng CPU AMD cho cấu hình này đi",
+                session_id="ss-5090",
+            )
+            self.assertIn("RTX 5090", r_amd["answer"])
+            self.assertIn("Ryzen", r_amd["answer"])
+            self.assertIn("AM5", r_amd["answer"])
+            self.assertIn("DDR5", r_amd["answer"])
+
+            # 4. Tight 15tr DDR4 build + DDR5/6 critique -> explains DDR6 & upgrades active build to DDR5
+            r_15 = svc.public_chat(
+                query_text="Tầm 15 triệu chơi game Full HD, ưu tiên Intel, mua mới 100%, chốt luôn",
+                session_id="ss-15tr",
+            )
+            self.assertIn("DDR4", r_15["answer"])
+            r_15_up = svc.public_chat(
+                query_text="sao k lấy ram ddr 5 hay 6 gì đó lấy ram đời cũ v",
+                session_id="ss-15tr",
+            )
+            self.assertIn("DDR6", r_15_up["answer"])
+            self.assertIn("Chuẩn RAM ↔ Mainboard**: RAM `DDR5`", r_15_up["answer"])
+            self.assertNotIn("0 đ (Đã có sẵn)", r_15_up["answer"])
+            self.assertIn("VRAM **`GDDR6`**", r_15_up["answer"])
+
+            # Cooler & SSD swaps on active build
+            r_ssd = svc.public_chat(query_text="nâng ổ cứng SSD lên 2TB cho cấu hình này", session_id="ss-15tr")
+            self.assertTrue("2TB" in r_ssd["answer"] or "2000GB" in r_ssd["answer"])
+            r_air = svc.public_chat(query_text="đổi sang tản khí đi", session_id="ss-5090")
+            self.assertIn("RTX 5090", r_air["answer"])
+            self.assertIn("5/5 Đạt", r_air["answer"])
+
+            # 5. Playbook consultation must NOT clobber GPU focus_series or leak snake_case into sidebar
+            svc.public_chat(query_text="giá RTX 5060", session_id="ss-focus")
+            svc.public_chat(query_text="lắp PC xong cắm dây màn hình vào đâu?", session_id="ss-focus")
+            r_psu_fu = svc.public_chat(query_text="nguồn 550W chạy được không?", session_id="ss-focus")
+            self.assertIn("5060", r_psu_fu["answer"])
+            for s_meta in svc.list_public_sessions():
+                f_ser = str(s_meta.get("last_focus_series") or "")
+                self.assertFalse("_" in f_ser and f_ser == f_ser.lower(), f"Leaked slug focus: {f_ser}")
+        finally:
+            svc.close()
+
+
 if __name__ == "__main__":
     unittest.main()

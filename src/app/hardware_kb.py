@@ -17,11 +17,35 @@ import re
 import unicodedata
 
 
+_FOLD_GDDR_RE = re.compile(r"\bgddr\s*([567]x?)\b")
+_FOLD_DDR_PAIR_RE = re.compile(r"\bddr\s*([345])\s+(?:hay|hoac|va|vs|/)\s+([4567])\b")
+_FOLD_DDR_RE = re.compile(r"\bddr\s*([34567])\b")
+_FOLD_M2_RE = re.compile(r"\bm\s*\.\s*2\b")
+_FOLD_KO_RE = re.compile(r"\b(?:ko|k0|hok|khg)\b")
+_FOLD_K_VERB_RE = re.compile(
+    r"\bk\s+(?=(?:lay|chon|co|duoc|dc|bi|can|len|nhan|thay|mua|dung|xai|chay|du|on|hop|vua|biet|hieu|thich|nen|phai)\b)"
+)
+_FOLD_NHIU_RE = re.compile(r"\bnhiu\b")
+_FOLD_BNHIU_RE = re.compile(r"\bbnhiu\b")
+_FOLD_TAIL_VZ_RE = re.compile(r"[ \t]+[vz][ \t]*([?!.]*)$")
+_FOLD_HWS_RE = re.compile(r"[ \t]+")
+
+
 def fold_vi(text: str) -> str:
-    """Lowercases and strips Vietnamese diacritics while keeping ASCII words intact."""
-    nfc = unicodedata.normalize("NFC", text).lower().replace("đ", "d")
+    """Lowercases, strips Vietnamese diacritics, and normalizes spaced tech terms & chat shorthand."""
+    nfc = unicodedata.normalize("NFC", text or "").lower().replace("đ", "d")
     decomposed = unicodedata.normalize("NFD", nfc)
-    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    s = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    s = _FOLD_GDDR_RE.sub(r"gddr\1", s)
+    s = _FOLD_DDR_PAIR_RE.sub(r"ddr\1 hay ddr\2", s)
+    s = _FOLD_DDR_RE.sub(r"ddr\1", s)
+    s = _FOLD_M2_RE.sub("m.2", s)
+    s = _FOLD_KO_RE.sub("khong", s)
+    s = _FOLD_K_VERB_RE.sub("khong ", s)
+    s = _FOLD_BNHIU_RE.sub("bao nhieu", s)
+    s = _FOLD_NHIU_RE.sub("nhieu", s)
+    s = _FOLD_TAIL_VZ_RE.sub(r" vay\1", s)
+    return _FOLD_HWS_RE.sub(" ", s).strip()
 
 
 @dataclass(frozen=True)
@@ -1411,7 +1435,10 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
         keywords=("cong com", "ch340", "cp2102", "nap code", "failed to connect", "esp32", "arduino"),
         phrases=(
             "khong nhan cong com",
+            "khong hien cong com",
             "khong nap duoc code",
+            "nap code khong duoc",
+            "khong nap code duoc",
             "failed to connect",
             "loi nap code esp32",
             "loi nap code arduino",
@@ -1449,6 +1476,10 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
             "dong relay la tu reset",
             "la tu reset",
             "tu reset",
+            "tu khoi dong lai",
+            "khoi dong lai lien tuc",
+            "hay bi khoi dong lai",
+            "bat wifi bi khoi dong lai",
             "sut ap khi bat wifi",
             "common gnd",
             "noi chung mass",
@@ -1535,6 +1566,34 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
             "Raspberry Pi 5 có những bản RAM nào và giá bao nhiêu?",
             "An toàn điện áp logic 3.3V vs 5V cho mạch IoT",
             "Chọn chạy AI cục bộ: NVIDIA Jetson Edge vs PC lắp GPU RTX",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="ddr5_vs_ddr6_and_gddr7",
+        pillar="Độ tương thích & Điện nguồn",
+        title="Đã có RAM DDR6 cho PC chưa? Phân biệt RAM DDR5 / CUDIMM với VRAM GDDR6 / GDDR7",
+        phrases=(
+            "ram ddr6",
+            "co ram ddr6 chua",
+            "ddr5 hay ddr6",
+            "ddr6 khi nao",
+            "gddr6 khac gi ddr5",
+            "gddr7 la gi",
+            "cudimm la gi",
+            "ram doi moi nhat",
+        ),
+        keywords=("ddr6", "ddr5", "gddr6", "gddr7", "cudimm", "vram", "ram"),
+        related_categories=("RAM", "GPU"),
+        answer=(
+            "Hiện nay (2025–2026), **RAM hệ thống `DDR6` cho máy tính bàn (Desktop DIMM) và Laptop thương mại CHƯA ra mắt trên thị trường** — chuẩn RAM gắn trên Mainboard PC mới và mạnh nhất hiện tại là **`DDR5`** (bao gồm cả dòng **`CUDIMM DDR5`** tích hợp chip điều xung CKD đạt tốc độ `6400–8400+ MT/s` trên nền tảng Intel `LGA1851` / AMD `AM5`).\n\n"
+            "Sở dĩ nhiều người dễ nhầm với \"DDR6\" là do hai dòng bộ nhớ có tên gần giống nhau:\n"
+            "1. **RAM hệ thống gắn khe Mainboard (`DDR4` / `DDR5`)**: Phục vụ CPU và hệ điều hành. Cấu hình mới tầm trung – cao cấp hiện nay chuẩn hóa **`DDR5 5600–6400 MT/s` (`CL30–CL36`)** hoặc **`CUDIMM DDR5 7200+ MT/s`**; chỉ các dàn tiết kiệm ngân sách thấp (AM4 / B760 D4) mới dùng `DDR4 3200 MHz`.\n"
+            "2. **VRAM đồ họa hàn chết trên card rời (`GDDR6` / `GDDR6X` / `GDDR7`)**: Là bộ nhớ băng thông siêu rộng dành riêng cho nhân GPU xử lý khung hình/AI — ví dụ `RTX 4060 / RX 9070 XT` dùng **`GDDR6`**, `RTX 4070 Ti SUPER / 4090` dùng **`GDDR6X`**, còn thế hệ **`RTX 50-series` (`RTX 5070 / 5080 / 5090`)** đã chuyển sang chuẩn **`GDDR7`** mới nhất. Bạn **không thể mua thanh VRAM `GDDR6/GDDR7` rời để cắm vào khe RAM của Mainboard**."
+        ),
+        follow_ups=(
+            "Nên chọn RAM DDR4 tiết kiệm hay lên thẳng DDR5?",
+            "Build cấu hình PC dùng RAM DDR5 32GB tối ưu nhất",
+            "Bật XMP / EXPO trong BIOS để RAM chạy đúng tốc độ như thế nào?",
         ),
     ),
 )

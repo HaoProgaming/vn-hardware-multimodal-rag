@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-import unicodedata
+
+from src.app.hardware_kb import fold_vi
 
 # Normalized folded-text domain lexicons
 PC_DOMAIN_TERMS: tuple[str, ...] = (
     "gpu", "vga", "card do hoa", "card man hinh", "rtx", "gtx", "rx", "arc", "geforce", "radeon",
     "cpu", "vi xu ly", "ryzen", "intel", "amd", "nvidia", "core ultra", "athlon", "threadripper",
     "mainboard", "bo mach", "main", "socket", "chipset", "vrm", "lga1851", "lga1700", "lga1200", "am5", "am4",
-    "ram", "ddr4", "ddr5", "xmp", "expo", "dual channel", "single channel", "cl30", "cl36", "bus ram",
+    "ram", "ddr4", "ddr5", "ddr6", "gddr6", "gddr6x", "gddr7", "cudimm", "xmp", "expo", "dual channel", "single channel", "cl30", "cl36", "bus ram",
     "ssd", "hdd", "nvme", "m.2", "2230", "2280", "pcie", "sata", "o cung", "o dia", "toc do doc",
     "psu", "nguon", "watt", "tdp", "tbp", "cong suat", "80 plus", "12v-2x6", "12vhpwr", "atx 3", "daisy chain",
     "xung nhip", "boost", "kich thuoc", "chieu dai", "dau cam", "heatsink", "so nhan", "so luong",
@@ -83,7 +84,8 @@ FOLLOWUP_CUES: tuple[str, ...] = (
     "lap vua", "lap sao", "dung sao", "noi day", "cam vao dau", "lam gi tiep", "tiep theo",
     "vua roi", "o tren", "cau hinh tren", "bo tren", "con do", "con nay", "cai do", "cai nay",
     "mau do", "mau nay", "doi sang", "chuyen sang", "nang len", "giam xuong", "bo ra",
-    "co nong khong", "co on khong", "vi sao", "tai sao", "chi tiet", "giai thich",
+    "co nong khong", "co on khong", "on chua", "vi sao", "tai sao", "chi tiet", "giai thich",
+    "sao khong lay", "sao khong chon", "sao chon", "doi cu", "doi moi",
     "dau tien", "thu nhat", "thu hai", "thu ba", "re nhat", "manh nhat", "mac ma", "dat qua",
     "ngan sach", "may mon", "con lai", "phan con lai", "bo sung", "thay doi", "tam ",
 )
@@ -93,7 +95,7 @@ _VAGUE_STARTER_PHRASES: set[str] = {
 }
 
 _GREETING_RE = re.compile(
-    r"^(?:xin\s+chao|chao\s+(?:ban|ad|em|anh|tro\s+ly|chatbot)|hello|hi|hey|cam\s+on(?:\s+ban)?|thank(?:s|\s+you)|ban\s+(?:lam|ho\s+tro|tu\s+van)\s+duoc\s+gi|ban\s+la\s+ai|giup\s+(?:minh|toi)\s+voi)[!?.~\s]*$",
+    r"^(?:xin\s+chao|chao\s+(?:ban|ad|em|anh|tro\s+ly|chatbot|shop)|hello|hi|hey|cam\s+on(?:\s+(?:ban|ad|anh|em|shop|nhieu|nhe|nha|a))*|thank(?:s|\s+you)(?:\s+(?:ban|ad|nhieu|nhe|nha))*|ban\s+(?:lam|ho\s+tro|tu\s+van)\s+duoc\s+gi|ban\s+la\s+ai|giup\s+(?:minh|toi)\s+voi)[!?.~\s]*$",
     re.IGNORECASE,
 )
 
@@ -109,11 +111,8 @@ class DomainDecision:
 
 
 def fold_text(text: str) -> str:
-    """Normalizes Unicode Vietnamese text to lowercase ASCII with spaces."""
-    s = (text or "").replace("đ", "d").replace("Đ", "d")
-    s = unicodedata.normalize("NFD", s)
-    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
-    return re.sub(r"\s+", " ", s.lower()).strip()
+    """Normalizes Unicode Vietnamese text to lowercase ASCII with spaces & shorthand normalization."""
+    return re.sub(r"\s+", " ", fold_vi(text or "")).strip()
 
 
 def _match_lexicon(q_fold: str, lexicon: tuple[str, ...]) -> list[str]:
