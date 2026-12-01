@@ -154,6 +154,74 @@ _HARDWARE_DOMAIN_HINTS: tuple[str, ...] = (
     "radiator",
 )
 
+_TRUSTED_HW_DOMAINS: tuple[str, ...] = (
+    "nvidia.com",
+    "amd.com",
+    "intel.com",
+    "asus.com",
+    "msi.com",
+    "gigabyte.com",
+    "asrock.com",
+    "zotac.com",
+    "galax.com",
+    "sapphiretech.com",
+    "corsair.com",
+    "samsung.com",
+    "kingston.com",
+    "crucial.com",
+    "wdc.com",
+    "seasonic.com",
+    "nzxt.com",
+    "noctua.at",
+    "deepcool.com",
+    "coolermaster.com",
+    "raspberrypi.com",
+    "espressif.com",
+    "ark.intel.com",
+    "gearvn.com",
+    "hacom.vn",
+    "anphatpc.com.vn",
+    "phongvu.vn",
+    "nguyencongpc.vn",
+    "memoryzone.com.vn",
+    "cellphones.com.vn",
+    "tinhocngoisao.com",
+    "hoanghapc.vn",
+    "phucanh.vn",
+    "xgear.net",
+    "kccshop.vn",
+    "tandoanh.vn",
+    "playzone.vn",
+    "mygear.vn",
+    "hanoicomputer.vn",
+)
+
+_RUMOR_LEAK_RE = re.compile(
+    r"\b(rumor|rumour|rumored|leak|leaked|leaks|tin don|ro ri|du doan|du kien ra mat|ky vong|speculation|concept|unreleased|unannounced|chua ra mat|chua cong bo|chua duoc cong bo|chua duoc nvidia|chua duoc amd|chua duoc intel|moore'?s law|2027|2028|rubin)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_trusted_web_hit(hit: Any, query_text: str) -> bool:
+    """Keep only official vendor/retailer pages without unconfirmed rumor or leak signals."""
+    url = str(getattr(hit, "url", "") or "").strip()
+    url_l = url.lower()
+    dom = str(getattr(hit, "domain", "") or "").lower().lstrip("www.")
+    if not dom and url:
+        from urllib.parse import urlparse
+        dom = urlparse(url).netloc.lower().lstrip("www.")
+    is_tpu_specs = (dom == "techpowerup.com" or dom.endswith(".techpowerup.com")) and (
+        "/gpu-specs/" in url_l or "/cpu-specs/" in url_l
+    )
+    is_trusted_dom = any(dom == td or dom.endswith("." + td) for td in _TRUSTED_HW_DOMAINS) or is_tpu_specs
+    if not is_trusted_dom:
+        return False
+    blob_fold = _fold(f"{getattr(hit, 'title', '')} {getattr(hit, 'snippet', '')} {url}")
+    if _RUMOR_LEAK_RE.search(blob_fold):
+        return False
+    return True
+
+
 _KNOWN_BRANDS: tuple[str, ...] = (
     "ASUS",
     "MSI",
@@ -711,6 +779,9 @@ class HardwareCatalogIndex:
         q_fold = _fold(series_query).strip()
         has_ti = " ti" in q_fold
         has_super = " super" in q_fold
+        has_xt = bool(re.search(r"\bxt\b", q_fold))
+        has_xtx = "xtx" in q_fold
+        has_gre = "gre" in q_fold
         bare = re.sub(r"^(rtx|gtx|rx|arc)\s+", "", q_fold).strip()
 
         pool = self.by_category.get(category, self.products) if category else self.products
@@ -718,12 +789,33 @@ class HardwareCatalogIndex:
         for prod in pool:
             if brand and _fold(prod.brand) != _fold(brand):
                 continue
+            if exact_ti_sensitive and prod.gpu_series:
+                if _fold(prod.gpu_series) == q_fold:
+                    matches.append(prod)
+                continue
             pname_fold = _fold(f"{prod.product_name} {prod.sku}")
             if bare in pname_fold:
-                if exact_ti_sensitive and has_ti and " ti" not in pname_fold:
-                    continue
-                if exact_ti_sensitive and has_super and " super" not in pname_fold:
-                    continue
+                if exact_ti_sensitive:
+                    if has_ti and " ti" not in pname_fold:
+                        continue
+                    if (not has_ti) and " ti" in pname_fold:
+                        continue
+                    if has_super and " super" not in pname_fold:
+                        continue
+                    if (not has_super) and " super" in pname_fold:
+                        continue
+                    if has_xtx and "xtx" not in pname_fold:
+                        continue
+                    if (not has_xtx) and "xtx" in pname_fold:
+                        continue
+                    if has_xt and not re.search(r"\bxt\b", pname_fold):
+                        continue
+                    if (not has_xt) and re.search(r"\bxt\b", pname_fold):
+                        continue
+                    if has_gre and "gre" not in pname_fold:
+                        continue
+                    if (not has_gre) and "gre" in pname_fold:
+                        continue
                 matches.append(prod)
         return matches
 
@@ -746,6 +838,7 @@ class SessionState:
     last_focus_series: str = ""
     last_focus_skus: list[str] = field(default_factory=list)
     last_focus_category: str = ""
+    last_comparison: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ConversationMemory:
@@ -806,6 +899,12 @@ class ConversationMemory:
         with self._lock:
             st = self._sessions.setdefault(sid, SessionState())
             st.pending_build_intake = None
+
+    def set_comparison_state(self, session_id: str, items: list[dict[str, Any]]) -> None:
+        sid = session_id or "default"
+        with self._lock:
+            st = self._sessions.setdefault(sid, SessionState())
+            st.last_comparison = list(items)
 
     def set_catalog_state(
         self,
@@ -959,15 +1058,57 @@ class ConversationMemory:
         return st.last_focus_series
 
 
-_CONSULTANT_SYSTEM_PROMPT = """Bạn là Chuyên gia Tư vấn Phần cứng PC chuyên nghiệp tại Việt Nam.
-NGUYÊN TẮC BẮT BUỘC (STRICT GROUNDING):
-1. CHỈ sử dụng thông số kỹ thuật, giá bán và kết quả tương thích có trong phần [NGỮ CẢNH] được cung cấp. Mọi con số cụ thể từ tài liệu phải giữ nguyên vẹn và kèm mã [Doc_ID].
-2. TUYỆT ĐỐI KHÔNG tự bịa ra mã linh kiện (SKU), giá tiền VNĐ/USD hoặc hiệu năng FPS nếu [NGỮ CẢNH] không đề cập.
-3. Nếu [NGỮ CẢNH] không đủ thông tin, nói thẳng phần chưa có dữ liệu chính xác và gợi ý câu hỏi liên quan, KHÔNG suy đoán.
-CẤU TRÚC TRẢ LỜI:
-- Câu 1: Trả lời thẳng vào trọng tâm câu hỏi (Có/Không, Đủ/Thiếu, hoặc Chốt phương án tốt nhất).
-- Phần chi tiết: Gạch đầu dòng ngắn gọn (tên linh kiện, thông số nổi bật, lý do tương thích).
-- Phần kết: 1 lưu ý kỹ thuật thực tế (nguồn PSU, kích thước Case hoặc tản nhiệt)."""
+_CONSULTANT_SYSTEM_PROMPT = """Bạn là kỹ thuật viên tư vấn phần cứng PC tại Việt Nam, nói chuyện tự nhiên, thân thiện như người thật.
+QUY TẮC:
+1. Chỉ dùng thông số kỹ thuật có trong phần tài liệu được cung cấp. Không tự bịa tên linh kiện, mã SKU, giá tiền hay FPS.
+2. Nếu tài liệu không nói về điều người dùng hỏi, hãy nói thẳng là chưa có dữ liệu chính xác, đừng đoán.
+3. Chỉ nhắc đến những linh kiện có trong tài liệu hoặc trong câu hỏi.
+4. Trả lời bằng tiếng Việt, đi thẳng vào câu hỏi trong 1-2 câu đầu, sau đó giải thích ngắn gọn bằng vài gạch đầu dòng.
+5. Không chép lại nhãn như [NGỮ CẢNH], Doc_ID, "Câu 1", "Phần chi tiết", "Phần kết"."""
+
+
+_GPU_MODEL_NUM_RE = re.compile(r"\b(?:rtx|gtx|rx|arc)\s*([a-z]?\d{3,4})", re.IGNORECASE)
+_CPU_MODEL_NUM_RE = re.compile(
+    r"\b(?:i[3579][\-\s]?(\d{4,5})[a-z]{0,2}|ryzen\s*[3579]\s*(\d{4})[a-z0-9]{0,3}|core\s+ultra\s+[3579]\s+(\d{3})[a-z]{0,2})\b",
+    re.IGNORECASE,
+)
+_LEAK_MARKERS: tuple[str, ...] = (
+    "[ngữ cảnh]",
+    "ngữ cảnh]",
+    "doc_id",
+    "câu 1:",
+    "phần chi tiết",
+    "phần kết",
+    "tài liệu kỹ thuật & tri thức",
+)
+
+
+def _entity_tokens(text: str) -> list[str]:
+    """Extracts hardware model numbers (e.g. '6090', '14400', '9990') mentioned in text."""
+    found: list[str] = []
+    for m in _GPU_MODEL_NUM_RE.finditer(text or ""):
+        tok = m.group(1).lower()
+        if tok not in found:
+            found.append(tok)
+    for m in _CPU_MODEL_NUM_RE.finditer(text or ""):
+        tok = next((g for g in m.groups() if g), "").lower()
+        if tok and tok not in found:
+            found.append(tok)
+    return found
+
+
+def _mentions_token(blob_fold: str, token: str) -> bool:
+    if token.isdigit():
+        return bool(re.search(rf"(?<![0-9]){re.escape(token)}(?![0-9])", blob_fold))
+    if token and token[-1].isdigit():
+        return bool(re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![0-9])", blob_fold))
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", blob_fold))
+
+
+def _ungrounded_models(answer: str, grounding_text: str) -> list[str]:
+    """Model numbers named in an answer that appear neither in the context nor in the question."""
+    ground = _fold(grounding_text or "")
+    return [tok for tok in _entity_tokens(answer) if not _mentions_token(ground, tok)]
 
 
 def build_clean_context(
@@ -993,8 +1134,8 @@ def build_clean_context(
     return "\n\n".join(blocks), valid
 
 
-def self_check_llm_answer(raw_answer: str, text_only: bool = True) -> str:
-    """Rejects hallucinated visual phrases, USD prices, and trims broken trailing fragments."""
+def self_check_llm_answer(raw_answer: str, text_only: bool = True, grounding_text: str = "") -> str:
+    """Rejects hallucinated visuals/USD/prompt-leakage/ungrounded model names; trims broken tails."""
     cleaned = _ensure_complete_sentence((raw_answer or "").strip())
     if not cleaned:
         return ""
@@ -1004,6 +1145,12 @@ def self_check_llm_answer(raw_answer: str, text_only: bool = True) -> str:
     if "$" in cleaned:
         return ""
     if text_only and any(k in low for k in ("trong hình ảnh", "hình ảnh bạn gửi", "ảnh bạn gửi")):
+        return ""
+    if any(marker in low for marker in _LEAK_MARKERS):
+        return ""
+    if re.search(r"(?im)^\s*[-*]?\s*(?:price|storage|cpu|gpu|ram|motherboard)\s*:", cleaned):
+        return ""
+    if grounding_text and _ungrounded_models(cleaned, grounding_text):
         return ""
     return cleaned
 
@@ -1182,6 +1329,82 @@ class SmartHardwareAdvisor:
         has_new_series = bool(self._extract_series_mentions(query_text) or _CPU_SERIES_RE.search(query_text))
         brand = self._extract_brand(query_text)
 
+        # Comparison follow-ups ("con nào rẻ hơn", "giá hai con này", "main nào hợp")
+        is_explicit_cmp_fu = any(
+            k in q_fold
+            for k in ("con nao re hon", "con nao dat hon", "re hon", "dat hon", "gia hai con", "gia 2 con", "gia ca hai")
+        ) or (
+            len(state.last_comparison) >= 2
+            and state.last_comparison[0].get("category") == "CPU"
+            and len(q_fold.split()) <= 10
+            and not _CHIPSET_RE.search(query_text)
+            and not any(k in q_fold for k in ("ssd", "pcie", "nvme", "ram", "ddr4", "ddr5"))
+            and any(k in q_fold for k in ("main nao", "bo mach nao", "dung main", "main hop", "socket"))
+        )
+        if len(state.last_comparison) >= 2 and is_explicit_cmp_fu:
+            comp_a, comp_b = state.last_comparison[0], state.last_comparison[1]
+            if any(k in q_fold for k in ("con nao re hon", "con nao dat hon", "re hon", "dat hon", "gia hai con", "gia 2 con", "gia ca hai", "bao nhieu tien")):
+                pa = int(comp_a.get("price", 0))
+                pb = int(comp_b.get("price", 0))
+                cheaper = comp_a if pa <= pb else comp_b
+                pricier = comp_b if pa <= pb else comp_a
+                diff = abs(pa - pb)
+                ans_cmp = (
+                    f"**{cheaper['name']}** rẻ hơn **{pricier['name']}** khoảng **{format_vnd(diff)}**:\n"
+                    f"- **{comp_a['name']}**: ~**{format_vnd(pa)}**\n"
+                    f"- **{comp_b['name']}**: ~**{format_vnd(pb)}**"
+                )
+                cites_cmp = [x["prod"] for x in (comp_a, comp_b) if x.get("prod") is not None]
+                self.memory.record_turn(session_id, query_text, "COMPARE_PRICE_FOLLOWUP")
+                return self._wrap_response(
+                    answer=ans_cmp,
+                    citations=self._build_citation_items(cites_cmp, limit=4),
+                    suggestions=[
+                        f"Build PC với {cheaper['name']}",
+                        f"Build PC với {pricier['name']}",
+                        f"{cheaper['name']} cần nguồn bao nhiêu W?" if cheaper.get("category") == "GPU" else "Hai CPU này dùng main nào hợp?",
+                    ],
+                    latency_ms=(time.perf_counter() - t0) * 1000.0,
+                    mode=mode,
+                    model_name="smart_comparator",
+                )
+            if comp_a.get("category") == "CPU" and any(k in q_fold for k in ("main", "bo mach", "socket")):
+                mbs = self.catalog.by_category.get("Mainboard", [])
+                lines_m = [
+                    f"### Gợi ý Bo mạch chủ cho **{comp_a['name']}** & **{comp_b['name']}**",
+                ]
+                cites_mb: list[CatalogProduct] = []
+                for cpu_item in (comp_a, comp_b):
+                    sock = str(cpu_item.get("socket", ""))
+                    sock_mbs = [m for m in mbs if m.socket.upper() == sock.upper()][:3]
+                    cites_mb.extend(sock_mbs)
+                    mb_txt = ", ".join(f"**{m.product_name}** (~{format_vnd(m.est_price_vnd)})" for m in sock_mbs) or f"dòng chipset chuẩn `{sock}`"
+                    lines_m.append(f"- **{cpu_item['name']}** (Socket `{sock}`, RAM `{cpu_item.get('ram', '')}`): chọn {mb_txt}.")
+                self.memory.record_turn(session_id, query_text, "COMPARE_MOBO_FOLLOWUP")
+                return self._wrap_response(
+                    answer="\n".join(lines_m),
+                    citations=self._build_citation_items(cites_mb, limit=6),
+                    suggestions=[
+                        f"Build PC hoàn chỉnh với {comp_a['name']}",
+                        f"Build PC hoàn chỉnh với {comp_b['name']}",
+                        "RAM DDR4 và DDR5 có lắp lẫn được không?",
+                    ],
+                    latency_ms=(time.perf_counter() - t0) * 1000.0,
+                    mode=mode,
+                    model_name="smart_compat_checker",
+                )
+
+        # Implicit GPU follow-ups without pronouns ("nguồn bao nhiêu W thì chạy nổi?", "vỏ case 300mm lắp vừa không?")
+        if not has_new_series and state.last_focus_series and _GPU_SERIES_RE.search(state.last_focus_series):
+            m_watt_imp = re.search(r"\b(\d{3,4})\s*w\b", q_fold)
+            m_mm_imp = re.search(r"\b(\d{3})\s*mm\b", q_fold)
+            if m_mm_imp and any(k in q_fold for k in ("case", "vo ", "lap vua", "vua ", "dai")):
+                return self._handle_compare_or_compat(f"{query_text} ({state.last_focus_series})", session_id, mode, llm_callable, t0)
+            if (not m_watt_imp) and any(k in q_fold for k in ("nguon bao nhieu", "can nguon", "nguon may w", "nguon toi thieu", "chay noi nguon")):
+                return self._handle_hardware_knowledge_qa(f"{state.last_focus_series} {query_text}", session_id, mode, llm_callable, t0)
+            if m_watt_imp and any(k in q_fold for k in ("chay noi", "du nguon", "du ko", "du khong", "duoc khong", "duoc ko", "can noi")):
+                return self._handle_compare_or_compat(f"{query_text} ({state.last_focus_series})", session_id, mode, llm_callable, t0)
+
         # Pre-check pending guided build intake (e.g. bot just asked clarifying criteria)
         if state.pending_build_intake:
             intake = state.pending_build_intake
@@ -1347,6 +1570,7 @@ class SmartHardwareAdvisor:
         )
         has_own_price_target = bool(
             has_new_series
+            or "vram" in q_fold
             or (
                 not state.active_build
                 and re.search(
@@ -1476,7 +1700,7 @@ class SmartHardwareAdvisor:
                 for k in ("cua ", "hang ", "loai ", "mau ", "con ", "ban ", "xem them", "tat ca", "chi xem", "loc ")
             )
 
-            if (not switched_category) and all_matches and (brand or want_12gb or want_8gb or want_ti or want_2fan or want_3fan) and (
+            if (not switched_category) and len(all_matches) > 1 and (brand or want_12gb or want_8gb or want_ti or want_2fan or want_3fan) and (
                 is_catalog_followup_phrase or len(q_fold.split()) <= 10
             ):
                 filtered = all_matches
@@ -2740,6 +2964,13 @@ class SmartHardwareAdvisor:
     # ------------------------------------------------------------------
     # Intent 3: Comparison & Cross-Component Compatibility
     # ------------------------------------------------------------------
+    def _find_gpu_series(self, series_query: str, brand: str | None = None) -> list[CatalogProduct]:
+        """Exact GPU series match (non-Ti excludes Ti/SUPER), falling back to family if absent."""
+        hits = self.catalog.find_by_series(series_query, category="GPU", brand=brand, exact_ti_sensitive=True)
+        if not hits:
+            hits = self.catalog.find_by_series(series_query, category="GPU", brand=brand, exact_ti_sensitive=False)
+        return hits
+
     def _handle_compare_or_compat(
         self,
         query_text: str,
@@ -2757,13 +2988,19 @@ class SmartHardwareAdvisor:
             k in q_fold
             for k in (
                 "can noi",
+                "can duoc",
                 "du nguon",
                 "du cong suat",
                 "chay noi",
+                "chay duoc",
                 "can bao nhieu",
                 "tuong thich",
                 "du ko",
                 "du khong",
+                "duoc ko",
+                "duoc khong",
+                "dc ko",
+                "dc khong",
                 "on ko",
                 "on khong",
                 "co du",
@@ -2771,7 +3008,7 @@ class SmartHardwareAdvisor:
             )
         ):
             psu_w = int(m_watt.group(1))
-            gpus = self.catalog.find_by_series(gpu_mentions[0], category="GPU", exact_ti_sensitive=("ti" in _fold(gpu_mentions[0])))
+            gpus = self._find_gpu_series(gpu_mentions[0])
             if gpus:
                 gpu = gpus[0]
                 rec_w = gpu.recommended_psu_w or (gpu.tdp_w + 250)
@@ -2820,7 +3057,7 @@ class SmartHardwareAdvisor:
         m_mm = re.search(r"\b(\d{3})\s*mm\b", q_fold)
         if m_mm and gpu_mentions and any(k in q_fold for k in ("case", "vo ", "lap vua", "vua ", "chui vua", "dai")):
             case_mm = int(m_mm.group(1))
-            gpus = self.catalog.find_by_series(gpu_mentions[0], category="GPU", exact_ti_sensitive=("ti" in _fold(gpu_mentions[0])))
+            gpus = self._find_gpu_series(gpu_mentions[0])
             if gpus:
                 gpus_len = sorted(gpus, key=lambda g: g.length_mm)
                 focused_gpu: CatalogProduct | None = None
@@ -2954,8 +3191,8 @@ class SmartHardwareAdvisor:
                 gpu_mentions.append(neighbor_map[anchor])
 
         if len(gpu_mentions) >= 2 and is_cmp_phrase:
-            a_hits = self.catalog.find_by_series(gpu_mentions[0], category="GPU", exact_ti_sensitive=True)
-            b_hits = self.catalog.find_by_series(gpu_mentions[1], category="GPU", exact_ti_sensitive=True)
+            a_hits = self._find_gpu_series(gpu_mentions[0])
+            b_hits = self._find_gpu_series(gpu_mentions[1])
             if a_hits and b_hits:
                 ga, gb = a_hits[0], b_hits[0]
                 parts = [
@@ -2976,30 +3213,44 @@ class SmartHardwareAdvisor:
                 cheaper_g = ga if ga.est_price_vnd <= gb.est_price_vnd else gb
                 cost_diff = abs(ga.est_price_vnd - gb.est_price_vnd)
                 parts.append("\n### Kết luận chọn mua")
-                parts.append(
-                    f"- **Thông số & Chi phí**: Chênh lệch VRAM `{abs(vram_diff)}GB`, chênh điện năng `{abs(tdp_diff)}W`; "
-                    f"**{cheaper_g.gpu_series}** có giá tham khảo mềm hơn khoảng **{format_vnd(cost_diff)}**."
-                )
+                spec_bits: list[str] = []
+                if vram_diff > 0:
+                    spec_bits.append(f"**{ga.gpu_series}** nhiều hơn `{vram_diff}GB` VRAM (`{ga.vram_gb}GB` vs `{gb.vram_gb}GB`)")
+                elif vram_diff < 0:
+                    spec_bits.append(f"**{gb.gpu_series}** nhiều hơn `{-vram_diff}GB` VRAM (`{gb.vram_gb}GB` vs `{ga.vram_gb}GB`)")
+                else:
+                    spec_bits.append(f"cùng dung lượng VRAM `{ga.vram_gb}GB`")
+                if tdp_diff < 0:
+                    spec_bits.append(f"**{ga.gpu_series}** tiết kiệm điện hơn `{-tdp_diff}W` (`{ga.tdp_w}W` vs `{gb.tdp_w}W`)")
+                elif tdp_diff > 0:
+                    spec_bits.append(f"**{gb.gpu_series}** tiết kiệm điện hơn `{tdp_diff}W` (`{gb.tdp_w}W` vs `{ga.tdp_w}W`)")
+                if cost_diff > 0:
+                    spec_bits.append(f"**{cheaper_g.gpu_series}** có giá tham khảo mềm hơn khoảng **{format_vnd(cost_diff)}**")
+                else:
+                    spec_bits.append("giá tham khảo gần tương đương nhau")
+                parts.append("- **Thông số & Chi phí**: " + "; ".join(spec_bits) + ".")
                 rtx_card = ga if "RTX" in ga.gpu_series.upper() else (gb if "RTX" in gb.gpu_series.upper() else None)
                 rx_card = ga if "RX" in ga.gpu_series.upper() else (gb if "RX" in gb.gpu_series.upper() else None)
                 if rtx_card and rx_card:
                     parts.append(
                         f"- **Nên chọn con nào?**: **{rtx_card.gpu_series}** thắng ở hệ sinh thái **DLSS 4 / Multi Frame Gen, Ray Tracing, làm AI/CUDA & dựng video Premiere/Blender**; "
-                        f"trong khi **{rx_card.gpu_series}** rất đáng giá nếu bạn ưu tiên **chơi game thuần (Rasterization) & tỷ lệ hiệu năng/giá thành (P/P)**."
+                        f"trong khi **{rx_card.gpu_series}** rất đáng giá nếu bạn ưu tiên **chơi game thuần (Rasterization) & tỷ lệ VRAM/hiệu năng trên giá thành (P/P)**."
                     )
-                if mode == "live_engine" and llm_callable is not None:
-                    prompt = (
-                        f"So sánh {ga.product_name} ({ga.key_summary()}) [{ga.doc_id}] với "
-                        f"{gb.product_name} ({gb.key_summary()}) [{gb.doc_id}]. "
-                        "Viết đúng 2 gạch đầu dòng ngắn gọn, hoàn chỉnh câu về ai nên chọn từng card (Gaming vs AI/Render vs ngân sách)."
+                else:
+                    stronger = ga if (ga.est_price_vnd, ga.vram_gb, ga.tdp_w) >= (gb.est_price_vnd, gb.vram_gb, gb.tdp_w) else gb
+                    lighter = gb if stronger is ga else ga
+                    parts.append(
+                        f"- **Nên chọn con nào?**: Chọn **{stronger.gpu_series}** nếu cần hiệu năng/VRAM cao hơn cho game 2K–4K hoặc AI/đồ họa nặng (lưu ý chuẩn bị nguồn `>={stronger.recommended_psu_w}W`); "
+                        f"chọn **{lighter.gpu_series}** nếu muốn tối ưu ngân sách và điện năng tiêu thụ (chỉ cần nguồn `>={lighter.recommended_psu_w}W`)."
                     )
-                    try:
-                        note = _ensure_complete_sentence(llm_callable(_CONSULTANT_SYSTEM_PROMPT, prompt, 240))
-                        if note and "chưa có thông tin chính xác" not in note.lower():
-                            parts.append(note)
-                    except Exception:
-                        pass
 
+                self.memory.set_comparison_state(
+                    session_id,
+                    [
+                        {"name": ga.gpu_series, "price": ga.est_price_vnd, "prod": ga, "category": "GPU"},
+                        {"name": gb.gpu_series, "price": gb.est_price_vnd, "prod": gb, "category": "GPU"},
+                    ],
+                )
                 self.memory.record_turn(session_id, query_text, "COMPARE", focus_series=ga.gpu_series, focus_category="GPU")
                 return self._wrap_response(
                     answer="\n".join(parts),
@@ -3138,6 +3389,13 @@ class SmartHardwareAdvisor:
                     "- **Tóm lại**: Nếu ưu tiên **FPS chơi game cao, ăn ít điện & nâng cấp CPU về sau trên cùng mainboard**, chọn **AMD AM5 (như Ryzen 5 7500F)**; nếu cần **tối ưu ngân sách đầu tư ban đầu với RAM DDR4 hoặc làm đồ họa/đa nhiệm nhiều nhân**, **Intel LGA1700** là lựa chọn rất kinh tế.",
                 ]
                 cites_cpu = [c["prod"] for c in (ca, cb) if c.get("prod") is not None]
+                self.memory.set_comparison_state(
+                    session_id,
+                    [
+                        {"name": ca["name"], "socket": ca["socket"], "ram": ca["ram"], "price": ca["est_price_vnd"], "prod": ca.get("prod"), "category": "CPU"},
+                        {"name": cb["name"], "socket": cb["socket"], "ram": cb["ram"], "price": cb["est_price_vnd"], "prod": cb.get("prod"), "category": "CPU"},
+                    ],
+                )
                 self.memory.record_turn(session_id, query_text, "COMPARE_CPU", focus_series=f"{ca['name']} vs {cb['name']}", focus_category="CPU")
                 return self._wrap_response(
                     answer="\n".join(parts),
@@ -3213,43 +3471,120 @@ class SmartHardwareAdvisor:
                 model_name="smart_expert_consultant",
             )
 
-        has_hw = any(hw in q_fold for hw in _HARDWARE_DOMAIN_HINTS)
+        mentioned_gpu = self._extract_series_mentions(query_text)
+        m_cpu_single = _CPU_SERIES_RE.search(query_text)
+        has_hw = (
+            any(hw in q_fold for hw in _HARDWARE_DOMAIN_HINTS)
+            or bool(mentioned_gpu)
+            or bool(m_cpu_single)
+        )
         if not has_hw:
             return None
 
+        # IoT / Edge AI board overview ("Raspberry Pi 5 có gì", "ESP32 thông số")
+        if any(k in q_fold for k in ("raspberry", "jetson", "esp32", "stm32", "arduino")):
+            iot_stop = {"co", "gi", "moi", "thong", "so", "sao", "the", "nao", "la", "cua", "cho", "hoi", "nhung", "loai", "cac", "trong", "kho"}
+            iot_toks = [w for w in re.findall(r"[a-z0-9]+", q_fold) if w not in iot_stop]
+            iot_pool = self.catalog.by_category.get("IoT", [])
+            iot_hits = [p for p in iot_pool if all(tok in _fold(f"{p.product_name} {p.sku}") for tok in iot_toks)]
+            if iot_hits and any(k in q_fold for k in ("co gi", "nhung loai", "may loai", "thong so", "cau hinh", "ra sao")):
+                shown_iot = iot_hits[:6]
+                lines_iot = [
+                    f"### Thông tin các mẫu **{shown_iot[0].product_name.split('(')[0].strip()}** trong kho ({len(iot_hits)} mẫu)",
+                    "",
+                    "| Tên bo mạch | Mã SKU | Thông số nổi bật | Giá tham khảo 2026 |",
+                    "| --- | --- | --- | --- |",
+                ]
+                for p in shown_iot:
+                    mcu = p.specs.get("Bộ xử lý / Vi điều khiển", p.specs.get("Kiến trúc / Chipset", p.sku))
+                    mem = p.specs.get("Bộ nhớ Flash / RAM / Lưu trữ", p.specs.get("Bộ nhớ RAM", ""))
+                    pwr = p.specs.get("Nguồn cấp yêu cầu", "")
+                    spec_txt = " · ".join(x for x in (mcu, mem, pwr) if x)[:90]
+                    lines_iot.append(f"| {p.product_name} [{p.doc_id}] | `{p.sku}` | {spec_txt} | **{format_vnd(p.est_price_vnd)}** |")
+                self.memory.set_catalog_state(session_id, shown_iot[0].product_name, shown_iot[0].product_name, "IoT", iot_hits, shown_iot)
+                self.memory.record_turn(session_id, query_text, "IOT_LOOKUP", focus_series=shown_iot[0].product_name, focus_skus=[p.sku for p in shown_iot], focus_category="IoT")
+                return self._wrap_response(
+                    answer="\n".join(lines_iot),
+                    citations=self._build_citation_items(shown_iot, limit=5),
+                    suggestions=[
+                        "An toàn điện áp 3.3V vs 5V cho ESP32 và Raspberry Pi?",
+                        "So sánh chạy AI trên NVIDIA Jetson Orin Nano vs GPU RTX",
+                        "Jetson Orin Nano giá bao nhiêu?",
+                    ],
+                    latency_ms=(time.perf_counter() - t0) * 1000.0,
+                    mode=mode,
+                    model_name="smart_iot_advisor",
+                )
+
+        # CPU direct iGPU check & unverified/unreleased CPU model guard
+        if m_cpu_single and not mentioned_gpu:
+            raw_tok = _fold(m_cpu_single.group(1))
+            raw_clean = re.sub(r"^(?:intel|amd|core|ryzen(?:\s*[3579])?|i[3579])[\s\-]*", "", raw_tok).strip()
+            k_compact = re.sub(r"[\s\-]+", "", raw_clean) or re.sub(r"[\s\-]+", "", raw_tok)
+            cpu_hits = [
+                c for c in self.catalog.by_category.get("CPU", [])
+                if k_compact in re.sub(r"[\s\-]+", "", _fold(c.product_name))
+            ]
+            ref_hit = next((v for rk, v in _REFERENCE_CPUS.items() if rk in k_compact or k_compact in rk), None)
+            if not cpu_hits and not ref_hit:
+                ws_res = self._handle_live_web_search(query_text, session_id, mode, t0)
+                if ws_res is not None:
+                    return ws_res
+                return self._unverified_product_response(m_cpu_single.group(1), query_text, mode, t0)
+
+            if any(k in q_fold for k in ("igpu", "do hoa tich hop", "card tich hop", "card on", "onboard", "co hinh khong", "xuat hinh khong")):
+                if cpu_hits:
+                    cp = cpu_hits[0]
+                    igpu_raw = cp.specs.get("Nhân đồ họa tích hợp (iGPU)", "")
+                    if cp.has_igpu:
+                        ans_igpu = (
+                            f"**Có** — **{cp.product_name}** (`{cp.sku}`) [{cp.doc_id}] **có tích hợp iGPU**: `{igpu_raw or 'Đồ họa tích hợp'}`.\n"
+                            f"- Bạn có thể xuất hình trực tiếp từ cổng HDMI/DP trên Mainboard dùng cho văn phòng/game nhẹ chưa cần gắn card rời ngay.\n"
+                            f"- **Thông số chính**: `{cp.socket}` · `{cp.cores_threads}` · TDP `{cp.tdp_w}W` · Giá tham khảo ~**{format_vnd(cp.est_price_vnd)}**."
+                        )
+                    else:
+                        ans_igpu = (
+                            f"**Không** — **{cp.product_name}** (`{cp.sku}`) [{cp.doc_id}] **không có nhân đồ họa tích hợp (iGPU)**.\n"
+                            f"- Để máy lên hình khi lắp CPU này, bạn **bắt buộc phải gắn kèm Card đồ họa rời (GPU)** và cắm dây màn hình vào cổng của Card.\n"
+                            f"- **Thông số chính**: `{cp.socket}` · `{cp.cores_threads}` · TDP `{cp.tdp_w}W` · Giá tham khảo ~**{format_vnd(cp.est_price_vnd)}**."
+                        )
+                    self.memory.record_turn(session_id, query_text, "CPU_IGPU_QA", focus_series=cp.product_name, focus_skus=[cp.sku], focus_category="CPU")
+                    return self._wrap_response(
+                        answer=ans_igpu,
+                        citations=[cp.representative_chunk],
+                        suggestions=[
+                            f"Build cấu hình PC với {cp.product_name.replace('Bộ vi xử lý ', '')}",
+                            f"{cp.product_name.replace('Bộ vi xử lý ', '')} dùng mainboard nào?",
+                            f"Giá của {cp.product_name.replace('Bộ vi xử lý ', '')} bao nhiêu?",
+                        ],
+                        latency_ms=(time.perf_counter() - t0) * 1000.0,
+                        mode=mode,
+                        model_name="smart_spec_advisor",
+                    )
+
         # If asking about a specific unknown/unreleased product or live retail price,
         # search the web first, then fall back cleanly to 2026 catalog prices or honest unreleased notice!
-        mentioned_gpu = self._extract_series_mentions(query_text)
         asking_specific_price = any(
             k in q_fold for k in ("gia bao nhieu", "gia nhieu", "bao nhieu tien", "gia ban", "bao nhieu vnd", "gia thuc te")
         )
         asking_release = any(k in q_fold for k in ("khi nao ra mat", "bao gio ra mat", "ra mat chua", "da ban chua"))
-        unknown_gpu_series = bool(
-            mentioned_gpu and not self.catalog.find_by_series(mentioned_gpu[0], category="GPU", exact_ti_sensitive=True)
-        )
+        unknown_gpu_list = [g for g in mentioned_gpu if not self._find_gpu_series(g)]
+        unknown_gpu_series = bool(unknown_gpu_list)
         if unknown_gpu_series or asking_specific_price or asking_release:
-            if self.enable_web_search:
-                ws_res = self._handle_live_web_search(query_text, session_id, mode, t0)
-                if ws_res is not None:
-                    return ws_res
+            if asking_release and mentioned_gpu and not unknown_gpu_series:
+                known = self._find_gpu_series(mentioned_gpu[0])
+                price_res = self._handle_price_lookup(query_text, session_id, mode, t0, fallback_series=mentioned_gpu[0])
+                price_res["answer"] = (
+                    f"**{mentioned_gpu[0]} đã ra mắt** và hiện có **{len(known)} mẫu** đang có trong kho dữ liệu của mình.\n\n"
+                    + str(price_res.get("answer", ""))
+                )
+                return price_res
+            ws_res = self._handle_live_web_search(query_text, session_id, mode, t0)
+            if ws_res is not None:
+                return ws_res
             if unknown_gpu_series or asking_release:
-                lbl_unk = mentioned_gpu[0] if mentioned_gpu else query_text.strip()
-                msg_unk = (
-                    f"Hiện tại **{lbl_unk}** chưa có dữ liệu chính thức trong kho 1.650 linh kiện 2025–2026 (sản phẩm chưa ra mắt chính thức hoặc kết nối tìm kiếm mạng tạm thời gián đoạn).\n\n"
-                    "- Để không tự bịa thông số hay ngày ra mắt, bạn có thể tham khảo các dòng **RTX 50 Series (RTX 5070 / 5080 / 5090)** đang sẵn hàng trong kho dữ liệu."
-                )
-                return self._wrap_response(
-                    answer=msg_unk,
-                    citations=[],
-                    suggestions=[
-                        "RTX 5090 có mấy loại và giá tham khảo?",
-                        "So sánh RTX 5090 và RTX 4090",
-                        "Đề xuất cấu hình PC cao cấp chơi game 4K",
-                    ],
-                    latency_ms=(time.perf_counter() - t0) * 1000.0,
-                    mode=mode,
-                    model_name="smart_unreleased_guard",
-                )
+                lbl_unk = unknown_gpu_list[0] if unknown_gpu_list else (mentioned_gpu[0] if mentioned_gpu else query_text.strip())
+                return self._unverified_product_response(lbl_unk, query_text, mode, t0, asking_price=asking_specific_price)
             if asking_specific_price and any(k in q_fold for k in ("ram", "ddr4", "ddr5")):
                 d_type = "DDR5" if "ddr5" in q_fold or "6000" in q_fold else ("DDR4" if "ddr4" in q_fold else "")
                 m_cap = re.search(r"\b(16|32|64)\s*gb\b", q_fold)
@@ -3285,6 +3620,45 @@ class SmartHardwareAdvisor:
                     )
             return None
 
+        # GPU gaming resolution suitability ("RTX 4060 8GB chơi game 2K được không")
+        if mentioned_gpu and any(k in q_fold for k in ("1080p", "full hd", "2k", "1440p", "4k", "choi game")) and any(
+            k in q_fold for k in ("duoc khong", "duoc ko", "on khong", "on ko", "muot khong", "muot ko", "du khong")
+        ):
+            target_series = mentioned_gpu[0]
+            gpus_res = self._find_gpu_series(target_series)
+            if gpus_res:
+                g0 = gpus_res[0]
+                vram = g0.vram_gb
+                ser_u = g0.gpu_series.upper()
+                if any(x in ser_u for x in ("5090", "4090", "5080", "4080", "7900 XTX")):
+                    verdict_res = f"**Chơi rất mượt ở cả 2K (1440p) lẫn 4K Ultra** ({vram}GB VRAM, TDP `{g0.tdp_w}W`)."
+                elif vram >= 12 or any(x in ser_u for x in ("5070", "4070", "9070", "7800", "7700", "5060 TI 16", "4060 TI 16", "9060 XT 16")):
+                    verdict_res = f"**Chơi tốt ở 2K (1440p) High–Ultra** và cực mượt ở 1080p ({vram}GB VRAM)."
+                elif vram >= 8:
+                    verdict_res = (
+                        f"**Tối ưu nhất cho Full HD (1080p) High–Ultra**; lên **2K (1440p) vẫn chơi được** ở mức thiết lập Medium–High (nên bật **DLSS / FSR** để bù cho mức VRAM {vram}GB ở game AAA mới)."
+                    )
+                else:
+                    verdict_res = f"Phù hợp **Full HD (1080p) Low–Medium** và game eSports nhẹ ({vram}GB VRAM)."
+                ans_res = (
+                    f"### Đánh giá khả năng chơi game của **{g0.gpu_series}**\n"
+                    f"- **Kết luận**: {verdict_res}\n"
+                    f"- **Mẫu tham chiếu**: {g0.product_name} (`{g0.sku}`) [{g0.doc_id}] — TDP `{g0.tdp_w}W`, nguồn khuyến nghị `{g0.recommended_psu_w}W`, giá tham khảo ~**{format_vnd(g0.est_price_vnd)}**."
+                )
+                self.memory.record_turn(session_id, query_text, "GPU_RES_QA", focus_series=g0.gpu_series, focus_skus=[g0.sku], focus_category="GPU")
+                return self._wrap_response(
+                    answer=ans_res,
+                    citations=self._build_citation_items(gpus_res[:3], limit=3),
+                    suggestions=[
+                        f"{g0.gpu_series} giá bao nhiêu?",
+                        f"Build bộ PC hoàn chỉnh với {g0.gpu_series}",
+                        f"Nguồn bao nhiêu W thì cân được {g0.gpu_series}?",
+                    ],
+                    latency_ms=(time.perf_counter() - t0) * 1000.0,
+                    mode=mode,
+                    model_name="smart_spec_advisor",
+                )
+
         # Direct grounded GPU Series Spec Lookup (TDP, PSU, Length, VRAM, Connector)
         is_gpu_spec_ask = bool(mentioned_gpu) and any(
             k in q_fold
@@ -3309,8 +3683,7 @@ class SmartHardwareAdvisor:
         )
         if is_gpu_spec_ask and not asking_specific_price:
             target_series = mentioned_gpu[0]
-            ti_sens = ("ti" in _fold(target_series)) or ("super" in _fold(target_series))
-            gpus_hit = self.catalog.find_by_series(target_series, category="GPU", exact_ti_sensitive=ti_sens)
+            gpus_hit = self._find_gpu_series(target_series)
             if gpus_hit:
                 tdps = sorted({g.tdp_w for g in gpus_hit if g.tdp_w > 0})
                 psus_rec = sorted({g.recommended_psu_w for g in gpus_hit if g.recommended_psu_w > 0})
@@ -3402,7 +3775,11 @@ class SmartHardwareAdvisor:
                 "Hãy trả lời ngắn gọn, đúng cấu trúc 3 phần và chỉ dựa vào dữ liệu trong [NGỮ CẢNH]."
             )
             try:
-                ans = self_check_llm_answer(llm_callable(_CONSULTANT_SYSTEM_PROMPT, prompt, 512), text_only=True)
+                ans = self_check_llm_answer(
+                    llm_callable(_CONSULTANT_SYSTEM_PROMPT, prompt, 512),
+                    text_only=True,
+                    grounding_text=f"{clean_ctx}\n{dialogue_ctx}\n{query_text}",
+                )
                 if ans:
                     self.memory.record_turn(
                         session_id,
@@ -3505,7 +3882,7 @@ class SmartHardwareAdvisor:
             target_cat = "CPU"
         elif any(k in q_fold for k in ("mainboard", "bo mach chu", "z890", "z790", "b860", "b850", "b760", "b650", "b550", "h610", "a520")) or re.search(r"\bmain\b", q_fold):
             target_cat = "Mainboard"
-        elif any(k in q_fold for k in ("ram", "ddr4", "ddr5")):
+        elif re.search(r"\b(?:ram|ddr4|ddr5)\b", q_fold):
             target_cat = "RAM"
         elif any(k in q_fold for k in ("ssd", "o cung", "nvme")):
             target_cat = "Storage"
@@ -3526,8 +3903,7 @@ class SmartHardwareAdvisor:
             label = matched[0].product_name
         elif gpu_mentions:
             ser = gpu_mentions[0]
-            ti_sens = ("ti" in _fold(ser)) or ("super" in _fold(ser))
-            matched = self.catalog.find_by_series(ser, category="GPU", brand=brand, exact_ti_sensitive=ti_sens)
+            matched = self._find_gpu_series(ser, brand=brand)
             label = f"{brand} {ser}".strip() if brand else ser
         elif cpu_m:
             raw_tok = _fold(cpu_m.group(1))
@@ -3567,17 +3943,27 @@ class SmartHardwareAdvisor:
                 )
             pool = self.catalog.by_category.get(target_cat, self.catalog.products) if target_cat else self.catalog.products
             spec_kw = [w for w in kw_tokens if w not in {"ram", "ssd", "nguon", "psu", "main", "mainboard", "case", "cpu", "gpu", "card", "tan", "nhiet", "bo", "mach", "o", "cung", "vo"}]
+            if target_cat == "Cooling":
+                spec_kw = [w for w in spec_kw if w not in {"aio", "nuoc", "khi", "240", "280", "360", "420"}]
             if brand:
                 spec_kw = [w for w in spec_kw if w != _fold(brand)]
             m_watt = re.search(r"\b(\d{3,4})\s*w\b", q_fold)
             m_gb = re.search(r"\b(\d{1,3})\s*gb\b", q_fold)
             m_tb = re.search(r"\b(\d{1,2})\s*tb\b", q_fold)
+            m_rad = re.search(r"\b(240|280|360|420)\s*(?:mm)?\b", q_fold)
             m_chip = _CHIPSET_RE.search(search_q)
             for prod in pool:
                 if brand and _fold(prod.brand) != _fold(brand):
                     continue
                 if target_cat == "PSU" and m_watt and prod.psu_wattage != int(m_watt.group(1)):
                     continue
+                if target_cat == "Cooling":
+                    if ("aio" in q_fold or "tan nuoc" in q_fold) and not prod.is_aio:
+                        continue
+                    if ("tan khi" in q_fold or "thap khi" in q_fold) and prod.is_aio:
+                        continue
+                    if m_rad and prod.rad_size_mm != int(m_rad.group(1)):
+                        continue
                 if target_cat == "RAM":
                     if "ddr5" in q_fold and prod.ram_type != "DDR5":
                         continue
@@ -3658,28 +4044,140 @@ class SmartHardwareAdvisor:
                 model_name="smart_price_lookup",
             )
 
-        # Not found in 1,650 catalog -> try live web search if enabled, otherwise refuse honestly (never let LLM invent price)
-        if self.enable_web_search:
-            ws_res = self._handle_live_web_search(query_text, session_id, mode, t0)
-            if ws_res is not None:
-                return ws_res
+        # Not found in 1,650 catalog -> web search (only keeps pages that really mention this model); else honest refusal
+        ws_res = self._handle_live_web_search(query_text, session_id, mode, t0)
+        if ws_res is not None:
+            return ws_res
+        return self._unverified_product_response(label, query_text, mode, t0, asking_price=True)
 
-        refusal_msg = (
-            f"Hiện tại kho dữ liệu **1.650 linh kiện nội bộ chưa có sản phẩm khớp với `{label}`** "
-            "(và không có nguồn giá trực tuyến xác thực để đối chiếu), nên mình **không tự đoán hoặc bịa giá**.\n\n"
-            "- Bạn kiểm tra lại tên/mã linh kiện giúp mình, hoặc tham khảo các dòng tương đương đang sẵn hàng như **RTX 5050 / RTX 5060 / RTX 5070**, **Core i5-14400F / Ryzen 5 7500F**."
+    def _search_web_relevant(self, query_text: str, price_focus: bool) -> list[Any]:
+        """Web hits filtered so every kept page is from a trusted source, non-rumor, and matches the query."""
+        if not self.enable_web_search:
+            return []
+        try:
+            hits = self.web_searcher.search_hardware_vietnam(query_text, price_focus=price_focus)
+        except Exception:
+            return []
+        if not hits:
+            return []
+        hits = [h for h in hits if _is_trusted_web_hit(h, query_text)]
+        if not hits:
+            return []
+        tokens = _entity_tokens(query_text)
+        kept = []
+        if tokens:
+            for h in hits:
+                blob = _fold(f"{getattr(h, 'title', '')} {getattr(h, 'snippet', '')} {getattr(h, 'url', '')}")
+                if any(_mentions_token(blob, tok) for tok in tokens):
+                    kept.append(h)
+            return kept
+        q_fold = _fold(query_text)
+        filler = {
+            "gia", "ban", "bao", "nhieu", "tien", "la", "gi", "khac", "nhau", "the", "nao",
+            "co", "can", "khong", "ko", "nen", "mua", "hay", "nam", "2026", "dung", "cho",
+            "voi", "thi", "chay", "noi", "lap", "vua", "duoc", "sao", "may", "cua", "mot",
+            "cac", "nhung", "trong", "tren", "tu", "den", "va", "hoac", "du", "khi", "ma",
+        }
+        kws = [w for w in re.findall(r"[a-z0-9.]{2,}", q_fold) if w not in filler]
+        if not kws:
+            return []
+        need_hits = 2 if len(kws) >= 2 else 1
+        for h in hits:
+            blob = _fold(f"{getattr(h, 'title', '')} {getattr(h, 'snippet', '')} {getattr(h, 'url', '')}")
+            hits_cnt = sum(1 for kw in kws if _mentions_token(blob, kw))
+            if hits_cnt >= need_hits:
+                kept.append(h)
+        return kept
+
+    def _unverified_product_response(
+        self,
+        label: str,
+        query_text: str,
+        mode: str,
+        t0: float,
+        asking_price: bool = False,
+    ) -> dict[str, Any]:
+        """Honest answer for products that are neither in the catalog nor confirmed by trustworthy web pages."""
+        label_clean = re.sub(r"\s+", " ", str(label or query_text)).strip()
+        if self.enable_web_search:
+            lead = (
+                f"Mình đã thử tra cứu trên mạng nhưng **chưa tìm thấy nguồn đáng tin cậy nào xác nhận `{label_clean}`** "
+                "(nếu có bài viết trên mạng cũng chỉ là tin đồn/rò rỉ chưa được hãng xác nhận). "
+                "Nhiều khả năng sản phẩm này **chưa được hãng công bố hoặc chưa ra mắt chính thức** (hoặc tên gọi/mã chưa chính xác), "
+                "và kho dữ liệu 1.650 linh kiện của mình cũng không có mã này."
+            )
+        else:
+            lead = (
+                f"Kho dữ liệu 1.650 linh kiện của mình **không có `{label_clean}`**, và mình chưa kiểm chứng được trên mạng lúc này. "
+                "Có thể sản phẩm **chưa ra mắt chính thức** hoặc bạn gõ chưa đúng tên/mã."
+            )
+        tail = (
+            "Vì vậy mình **không báo giá hay thông số** để tránh đưa sai thông tin cho bạn."
+            if asking_price
+            else "Vì vậy mình **không nêu thông số/ngày ra mắt** để tránh đưa sai thông tin cho bạn."
         )
-        return self._wrap_response(
-            answer=refusal_msg,
+        answer = (
+            f"{lead}\n\n{tail}\n\n"
+            "- Bạn kiểm tra lại tên/mã linh kiện giúp mình, hoặc xem các dòng đang có sẵn trong kho như "
+            "**RTX 5050 / 5060 / 5070 / 5080 / 5090**, **Core i5-14400F / Ryzen 5 7500F**."
+        )
+        res = self._wrap_response(
+            answer=answer,
             citations=[],
             suggestions=[
+                "RTX 5090 có mấy loại và giá tham khảo?",
                 "Giá của RTX 5050 là bao nhiêu?",
-                "Có mấy loại RTX 5060 trong kho dữ liệu?",
                 "Đề xuất 1 cấu hình PC khoảng 15 triệu và giá từng linh kiện",
             ],
             latency_ms=(time.perf_counter() - t0) * 1000.0,
             mode=mode,
-            model_name="smart_price_missing_guard",
+            model_name="smart_unverified_product_guard",
+        )
+        return res
+
+    def _handle_sales_or_warranty(
+        self,
+        query_text: str,
+        session_id: str,
+        mode: str,
+        t0: float,
+    ) -> dict[str, Any]:
+        """Clarifies assistant scope (consulting, not retail), official warranty & retailer advice."""
+        gpu_mentions = self._extract_series_mentions(query_text)
+        state = self.memory.get_state(session_id)
+        focus_lbl = gpu_mentions[0] if gpu_mentions else state.last_focus_series
+        lines: list[str] = [
+            "Mình là **trợ lý tư vấn kỹ thuật phần cứng PC**, không trực tiếp bán hàng hay xuất hóa đơn."
+        ]
+        cites: list[CatalogProduct] = []
+        if focus_lbl:
+            gpus = self._find_gpu_series(focus_lbl)
+            if gpus:
+                ps = [g.est_price_vnd for g in gpus]
+                cites = gpus[:4]
+                lines.append(
+                    f"- Với **{focus_lbl}**, kho dữ liệu hiện ghi nhận **{len(gpus)} mẫu chính hãng** (ASUS, MSI, Gigabyte, ZOTAC...), "
+                    f"giá tham khảo khoảng **{format_vnd(min(ps))} – {format_vnd(max(ps))}**."
+                )
+        lines.extend([
+            "- **Mua chính hãng ở đâu tại Việt Nam**: Bạn có thể đặt trực tiếp tại các đại lý ủy quyền lớn như **GearVN, An Phát, HACOM, Phong Vũ, Nguyễn Công PC, MemoryZone** để có giá cạnh tranh và xuất hóa đơn VAT đầy đủ.",
+            "- **Chế độ bảo hành chuẩn hãng**: Card đồ họa, CPU box, Mainboard, RAM, SSD thường được **bảo hành chính hãng 36 tháng** (riêng một số bộ nguồn PSU Gold/Platinum từ Corsair/Seasonic bảo hành **7–10 năm**; giữ kỹ hộp hoặc hóa đơn đối chiếu số Serial).",
+        ])
+        if gpu_mentions:
+            self.memory.record_turn(session_id, query_text, "SALES_WARRANTY", focus_series=gpu_mentions[0], focus_category="GPU")
+        else:
+            self.memory.record_turn(session_id, query_text, "SALES_WARRANTY")
+        return self._wrap_response(
+            answer="\n".join(lines),
+            citations=self._build_citation_items(cites, limit=4),
+            suggestions=[
+                f"Giá của {focus_lbl} là bao nhiêu?" if focus_lbl else "Đề xuất 1 cấu hình PC khoảng 15 triệu và giá từng linh kiện",
+                f"Build bộ PC hoàn chỉnh với {focus_lbl}" if focus_lbl else "Nên mua linh kiện mới hay linh kiện cũ (2nd-hand)?",
+                "Phân bổ ngân sách cho từng linh kiện như thế nào?",
+            ],
+            latency_ms=(time.perf_counter() - t0) * 1000.0,
+            mode=mode,
+            model_name="smart_sales_warranty_advisor",
         )
 
     # ------------------------------------------------------------------
@@ -3712,6 +4210,7 @@ class SmartHardwareAdvisor:
             ood_res["route_state"] = "BLURRY_OR_IRRELEVANT"
             return ood_res
 
+        q_fold_pre = _fold(query_text).strip()
         if self.playbook.is_greeting_or_intro(query_text):
             welcome_ans = (
                 "Chào bạn! Mình là **Chuyên gia Tư vấn Phần cứng PC & Linh kiện Máy tính** với kho dữ liệu **1.650 sản phẩm chính hãng**.\n\n"
@@ -3763,8 +4262,22 @@ class SmartHardwareAdvisor:
         )
         is_compare_compat = bool(
             re.search(
-                r"\b(so sanh|so voi|khac nhau|khac gi|hon gi|con nao ngon|con nao manh|chon con nao|nen lay con nao|manh ngang|ngang con nao|ngang voi|can noi|du nguon|du cong suat|du ko|du khong|co du|chay noi|co lap|lap vua|chay chung|tuong thich|dung main (?:nao|gi)|dung ram (?:nao|gi)|dung tan (?:nao|gi))\b",
+                r"\b(so sanh|so voi|khac nhau|khac gi|hon gi|con nao ngon|con nao manh|chon con nao|nen lay con nao|manh ngang|ngang con nao|ngang voi|can noi|can duoc|du nguon|du cong suat|du ko|du khong|duoc ko|duoc khong|dc ko|dc khong|co du|chay noi|chay duoc|co lap|lap vua|chay chung|tuong thich|dung main (?:nao|gi)|dung ram (?:nao|gi)|dung tan (?:nao|gi))\b",
                 q_fold,
+            )
+        )
+
+        is_sales_or_warranty = (not is_build) and any(
+            k in q_fold
+            for k in (
+                "ban cho toi",
+                "ban cho minh",
+                "mua o dau",
+                "dat mua",
+                "co bao hanh",
+                "bao hanh bao lau",
+                "ship hang",
+                "chinh hang o dau",
             )
         )
 
@@ -3776,20 +4289,42 @@ class SmartHardwareAdvisor:
         )
         is_price_query = (not is_build) and bool(
             re.search(
-                r"(?:\b(?:gia\s+cua|gia\s+ban|gia\s+bao\s+nhieu|gia\s+nhieu|bao\s+nhieu\s+tien|bao\s+gia|gia\s+tham\s+khao|gia\s+sao|gia\s+ma|gia\s+thuc\s+te|gia\s+hom\s+nay)\b|^\s*gia\s+[a-z0-9])",
+                r"(?:\b(?:gia\s+cua|gia\s+ban|gia\s+bao\s+nhieu|gia\s+nhieu|bao\s+nhieu\s+tien|bao\s+gia|gia\s+tham\s+khao|gia\s+sao|gia\s+ma|gia\s+thuc\s+te|gia\s+hom\s+nay)\b|^\s*gia\s+[a-z0-9]|\bgia\s*[?!.]*$)",
                 q_fold,
             )
         )
 
-        # Keep exact single-SKU datasheet lookups on strict RAG pipeline unless price or live web search requested
+        # Short vague inputs on an empty session ("giá", "bao nhiêu vậy", "cái này là gì")
+        st_cur = self.memory.get_state(session_id)
+        if (not st_cur.turns) and q_fold_pre.rstrip("?!. ") in {"gia", "bao nhieu", "bao nhieu vay", "gia bao nhieu", "cai nay la gi", "con nay la gi"}:
+            return self._wrap_response(
+                answer=(
+                    "Bạn muốn hỏi về **linh kiện** hay **mã sản phẩm** nào ạ? "
+                    "Bạn có thể gõ tên linh kiện (ví dụ: *RTX 5050*, *Core i5-14400F*, *RAM DDR5 32GB*), "
+                    "đưa **ngân sách + nhu cầu build PC** (ví dụ: *15 triệu chơi game*), hoặc **gửi ảnh tem nhãn linh kiện** để mình tra giúp nhé."
+                ),
+                citations=[],
+                suggestions=[
+                    "Giá của RTX 5050 là bao nhiêu?",
+                    "Đề xuất 1 cấu hình PC khoảng 15 triệu và giá tiền từng linh kiện",
+                    "Có mấy loại RTX 3060 trong kho dữ liệu?",
+                ],
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                mode=mode,
+                model_name="smart_clarify_prompt",
+            )
+
+        # Keep exact single-SKU datasheet lookups on strict RAG pipeline unless price, sales, or live web search requested
         tokens = _extract_meaningful_model_tokens(_norm(query_text))
         has_exact_sku = any(tok in self.catalog.by_sku for tok in tokens)
-        if has_exact_sku and not (is_build or is_enum or is_compare_compat or is_web_lookup or is_price_query):
+        if has_exact_sku and not (is_build or is_enum or is_compare_compat or is_web_lookup or is_price_query or is_sales_or_warranty):
             return None
 
         res: dict[str, Any] | None = None
         if is_build:
             res = self._handle_pc_build(query_text, session_id, mode, llm_callable, t0)
+        elif is_sales_or_warranty:
+            res = self._handle_sales_or_warranty(query_text, session_id, mode, t0)
         elif is_web_lookup and self.enable_web_search:
             res = self._handle_live_web_search(query_text, session_id, mode, t0)
             if res is None and is_price_query:
@@ -3803,10 +4338,9 @@ class SmartHardwareAdvisor:
         if res is None:
             res = self._handle_hardware_knowledge_qa(query_text, session_id, mode, llm_callable, t0)
         if res is None and not tokens:
-            has_hw_context_cue = (
+            names_catalog_brand = bool(self._extract_brand(query_text) or self._extract_series_mentions(query_text) or _CPU_SERIES_RE.search(query_text))
+            has_hw_context_cue = (not names_catalog_brand) and (
                 any(hw in q_fold for hw in _HARDWARE_DOMAIN_HINTS)
-                or bool(self._extract_series_mentions(query_text))
-                or bool(_CPU_SERIES_RE.search(query_text))
                 or any(
                     k in q_fold
                     for k in (
@@ -3841,7 +4375,7 @@ class SmartHardwareAdvisor:
             return None
         q_fold = _fold(query_text)
         price_focus = any(k in q_fold for k in ("gia", "bao nhieu", "mac", "re", "vnd", "trieu"))
-        hits = self.web_searcher.search_hardware_vietnam(query_text, price_focus=price_focus)
+        hits = self._search_web_relevant(query_text, price_focus)
         if not hits:
             return None
         web_md = self.web_searcher.format_results_markdown(
@@ -3909,16 +4443,29 @@ class SmartHardwareAdvisor:
                 "Hãy phản hồi tự nhiên, đúng ngữ cảnh trước đó."
             )
             try:
-                ans = self_check_llm_answer(llm_callable(text_only_sys, prompt, 280), text_only=True)
+                ans = self_check_llm_answer(
+                    llm_callable(text_only_sys, prompt, 280),
+                    text_only=True,
+                    grounding_text=f"{hist_txt}\n{context_summary}\n{query_text}",
+                )
             except Exception:
                 ans = ""
 
         if not ans:
-            ans = (
-                "Mình vẫn đang giữ ngữ cảnh tư vấn hiện tại"
-                + (f" (**{context_summary[:180]}**)" if context_summary else "")
-                + ".\n\nBạn muốn mình làm rõ thêm về **mức giá từng món**, **thay đổi linh kiện (CPU Intel/AMD, RAM 16GB/32GB, GPU)** hay **giải thích lý do chọn** cho phần nào ạ?"
-            )
+            if state.active_build:
+                bp2 = state.active_build["parts"]
+                ok2 = state.active_build["owned_keys"]
+                tot2 = sum(p.est_price_vnd for s, p in bp2.items() if s not in ok2)
+                ans = (
+                    f"Mình đang giữ cấu hình PC khoảng **{format_million(tot2)}** mà bạn vừa xem. "
+                    "Bạn muốn mình **giải thích lý do chọn từng món**, **đổi CPU Intel ↔ AMD**, **nâng RAM/SSD** hay **chỉnh lại ngân sách** ạ?"
+                )
+            else:
+                ans = (
+                    "Mình chưa hiểu rõ ý bạn muốn hỏi về linh kiện nào. "
+                    "Bạn cho mình biết **tên linh kiện** (ví dụ *RTX 5060*, *Core i5-14400F*, *RAM DDR5 32GB*) "
+                    "hoặc **ngân sách và nhu cầu** (ví dụ *build PC 15 triệu chơi game*) để mình tư vấn chính xác nhé."
+                )
 
         self.memory.record_turn(session_id, query_text, "CONTEXT_FOLLOWUP", assistant_preview=ans[:350])
         return self._wrap_response(
@@ -3945,6 +4492,15 @@ class SmartHardwareAdvisor:
         doc_ids = result.get("retrieved_doc_ids", [])
         top_prod = self.catalog.by_doc_id.get(str(doc_ids[0])) if doc_ids else None
 
+        # Guard: answer names hardware models that exist neither in retrieved docs nor in the question -> hallucination
+        if ans and "chưa có thông tin chính xác" not in ans.lower():
+            grounding = " ".join(str(t) for t in result.get("retrieved_texts", [])) + " " + query_text
+            if _ungrounded_models(ans, grounding) or any(m in ans.lower() for m in _LEAK_MARKERS) or re.search(
+                r"(?im)^\s*[-*]?\s*(?:price|storage|cpu|gpu|ram|motherboard)\s*:", ans
+            ):
+                result["answer"] = STRICT_REFUSAL_TEXT
+                ans = STRICT_REFUSAL_TEXT
+
         if top_prod is not None and "chưa có thông tin chính xác" in ans.lower():
             if _has_grounded_rag_match(query_text, top_prod.representative_chunk):
                 fact_lines = [
@@ -3968,7 +4524,7 @@ class SmartHardwareAdvisor:
             )
             if self.enable_web_search and is_hw_query:
                 price_focus = any(k in q_fold for k in ("gia", "bao nhieu", "mac", "re", "vnd", "trieu"))
-                hits = self.web_searcher.search_hardware_vietnam(query_text, price_focus=price_focus)
+                hits = self._search_web_relevant(query_text, price_focus)
                 if hits:
                     web_md = self.web_searcher.format_results_markdown(
                         hits,
@@ -3991,6 +4547,31 @@ class SmartHardwareAdvisor:
                         "Có mấy loại RTX 3060 trong kho dữ liệu?",
                         "Kiểm tra độ tương thích trước khi mua linh kiện PC",
                     ]
+
+        if "chưa có thông tin chính xác" in str(result.get("answer", "")).lower():
+            ent_tokens = _entity_tokens(query_text)
+            if ent_tokens and not self._is_non_hardware_ood(query_text):
+                known_in_catalog = any(
+                    _mentions_token(_fold(f"{p.product_name} {p.sku}"), tok)
+                    for tok in ent_tokens
+                    for p in self.catalog.products
+                )
+                if not known_in_catalog:
+                    series_hint = self._extract_series_mentions(query_text)
+                    cpu_hint = _CPU_SERIES_RE.search(query_text)
+                    lbl_u = series_hint[0] if series_hint else (cpu_hint.group(1) if cpu_hint else query_text.strip())
+                    unv = self._unverified_product_response(
+                        lbl_u,
+                        query_text,
+                        "local_verify",
+                        time.perf_counter(),
+                        asking_price=any(k in _fold(query_text) for k in ("gia", "bao nhieu tien")),
+                    )
+                    result["answer"] = unv["answer"]
+                    result["retrieved_doc_ids"] = []
+                    result["retrieved_texts"] = []
+                    result["retrieved_trace"] = []
+                    return list(unv["suggestions"])
 
         if top_prod is not None and "chưa có thông tin chính xác" not in str(result.get("answer", "")).lower():
             cur_ans = str(result.get("answer", ""))

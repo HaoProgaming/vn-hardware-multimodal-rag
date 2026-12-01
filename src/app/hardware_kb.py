@@ -132,6 +132,11 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
             "chon vram",
             "vram bao nhieu la du",
             "8gb vram co du",
+            "vram 8gb co du",
+            "vram 8gb",
+            "8gb co du",
+            "card nao chay ai",
+            "chay ai local",
             "12gb hay 16gb",
             "choi game 2k chon card",
             "choi game 4k chon card",
@@ -380,6 +385,12 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
             "pcie 5.0 khac pcie 4.0",
             "pcie 5.0 va pcie 4.0",
             "pcie 5.0 khac gi",
+            "gen4 va gen5",
+            "gen 4 va gen 5",
+            "gen4 khac gen5",
+            "gen 4 khac gen 5",
+            "nvme co can tan nhiet",
+            "ssd co can tan nhiet",
             "ssd nvme",
             "khe m.2",
             "ssd gen 5",
@@ -523,7 +534,13 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
         phrases=(
             "qua nong",
             "90 do",
+            "95 do",
             "100 do",
+            "nong 90",
+            "nong 95",
+            "nong 100",
+            "cpu nong",
+            "gpu nong",
             "tut xung",
             "thermal throttling",
             "nhiet do cao",
@@ -796,6 +813,9 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
         phrases=(
             "sap nguon khi choi game",
             "tu tat may khi choi game",
+            "may tu tat",
+            "tu tat khi choi game",
+            "choi game bi tat",
             "tai nang bi tat",
             "daisy chain",
             "sut ap nguon",
@@ -981,6 +1001,9 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
             "3.3v va 5v",
             "dien ap gpio",
             "cap nguon esp32",
+            "esp32 cap nguon 5v",
+            "esp32 5v",
+            "cap nguon 5v",
             "cap nguon raspberry pi",
             "logic 3.3v",
             "mach nhung iot",
@@ -1103,8 +1126,82 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
         ),
         follow_ups=(
             "Lắp 2 thanh RAM (Dual-Channel) cắm khe A2/B2 thế nào?",
-            "RAM DDR4 và DDR5 có lắp lẫn được không?",
+            "RAM bus 6000 CL30 khác gì CL36?",
             "Đề xuất 1 cấu hình PC tầm 20 triệu dùng RAM DDR5 32GB",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="m2_2230_vs_2280",
+        pillar="Độ tương thích linh kiện",
+        title="Phân biệt SSD M.2 2230 và M.2 2280 khi nâng cấp máy",
+        phrases=(
+            "2230 va 2280",
+            "2230 khac 2280",
+            "2230 voi 2280",
+            "m.2 2230",
+            "m2 2230",
+        ),
+        keywords=("2230", "2280", "m.2", "ssd", "30mm", "80mm", "steam deck", "rog ally"),
+        related_categories=("Storage",),
+        answer=(
+            "Hai chuẩn **M.2 2230** và **M.2 2280** giống nhau về giao tiếp dữ liệu (đều có thể chạy PCIe 4.0 NVMe tốc độ tới ~7.000 MB/s), nhưng **khác hoàn toàn về chiều dài vật lý**:\n"
+            "- **M.2 2230 (rộng 22mm, dài chỉ 30mm)**: Thiết kế siêu gọn cho **máy chơi game cầm tay (Steam Deck, ASUS ROG Ally, MSI Claw)**, Surface hoặc một số ultrabook siêu mỏng. Đổi lại ít mẫu mã hơn, giá/TB cao hơn và khó gắn tản nhiệt dày.\n"
+            "- **M.2 2280 (rộng 22mm, dài 80mm)**: Là **chuẩn phổ thông trên Mainboard PC bàn & hầu hết laptop gaming** — nhiều lựa chọn dung lượng (1TB–4TB), giá rẻ hơn, dễ tản nhiệt tốt hơn nhờ gắn vừa heatsink của Mainboard.\n"
+            "- **Lưu ý khi nâng cấp**: Bo mạch chủ PC bàn thường có lỗ ốc gắn cả 2280 (và một số khe hỗ trợ luôn 2230/2242/2260), còn **Steam Deck / ROG Ally bản gốc chỉ vừa đúng chuẩn 2230 ngắn** (muốn gắn 2280 phải có adapter hoặc mod vỏ — không khuyến khích)."
+        ),
+        follow_ups=(
+            "Giá SSD Samsung 990 PRO 2TB hiện nay bao nhiêu?",
+            "Chuẩn PCIe 5.0 khác PCIe 4.0 ở điểm nào?",
+            "Lắp thêm SSD mới nhưng Windows không hiện ổ đĩa phải làm sao?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="xmp_expo_explained",
+        pillar="Tối ưu Windows & BIOS",
+        title="XMP (Intel) và EXPO (AMD) là gì? Vì sao phải bật?",
+        phrases=(
+            "xmp la gi",
+            "expo la gi",
+            "xmp va expo",
+            "bat xmp de lam gi",
+            "bus ram mac dinh thap",
+        ),
+        keywords=("xmp", "expo", "bios", "ram", "jedec", "bus", "3200", "6000"),
+        related_categories=("RAM", "Mainboard"),
+        answer=(
+            "**XMP (Intel Extreme Memory Profile)** và **EXPO (AMD Extended Profiles for Overclocking)** là **hồ sơ xung nhịp chuẩn do hãng RAM cài sẵn trong chip nhớ (SPD)** để thanh RAM chạy đúng tốc độ quảng cáo ghi trên vỏ hộp.\n"
+            "- **Vì sao mới lắp RAM bị chạy chậm hơn quảng cáo?** Theo tiêu chuẩn an toàn mặc định (`JEDEC`), RAM DDR4 mới gắn chỉ chạy ở `2133–2666 MT/s` và DDR5 chạy ở `4800 MT/s` dù bạn mua kit `3200/6000 MT/s`. Phải vào **BIOS bật `XMP` hoặc `EXPO` (Profile 1)** thì RAM mới bung hết tốc độ & độ trễ thấp.\n"
+            "- **Có an toàn không?** Có — đó là thông số đã được nhà sản xuất RAM test xuất xưởng; chỉ lưu ý cắm đúng **khe A2/B2** trên Mainboard và cập nhật BIOS nếu chạy DDR5 xung cao (6400MHz+)."
+        ),
+        follow_ups=(
+            "Bật XMP/EXPO bị màn hình xanh (BSOD) thì xử lý sao?",
+            "Sau khi cài Windows xong cần làm những bước nào?",
+            "RAM Bus 6000MHz CL30 khác gì CL36?",
+        ),
+    ),
+    PlaybookEntry(
+        entry_id="ram_16gb_vs_32gb",
+        pillar="Lên cấu hình & Ngân sách",
+        title="Năm 2026 nên mua 16GB hay 32GB RAM?",
+        phrases=(
+            "16gb hay 32gb",
+            "nen mua 16gb hay 32gb",
+            "16gb ram co du",
+            "32gb ram co can",
+            "len 32gb ram",
+        ),
+        keywords=("16gb", "32gb", "ram", "da nhiem", "game aaa", "docker", "premiere"),
+        related_categories=("RAM",),
+        answer=(
+            "Tùy ngân sách và mức độ mở đa nhiệm, bạn có thể chốt rất gọn giữa **16GB** và **32GB RAM**:\n"
+            "- **16GB (2x8GB DDR4/DDR5)**: Đủ mượt cho **văn phòng, học tập, game eSports (LOL, Valorant, CS2, FC Online)** và PC ngân sách tiết kiệm **10–15 triệu** — chỉ cần tránh mở quá nhiều app nặng song song khi đang vào game.\n"
+            "- **32GB (2x16GB — Khuyên dùng cho PC từ 18–20 triệu trở lên)**: Là **\"điểm ngọt\" năm 2026** nếu bạn vừa chơi **game AAA nặng** vừa mở Discord/Chrome nhiều tab, **dựng phim Premiere/After Effects**, chạy máy ảo / Docker hoặc làm AI.\n"
+            "- **Lưu ý lắp đặt**: Nếu chọn **DDR5**, **nên mua thẳng kit 2x16GB (32GB)** thay vì 1x16GB rồi sau gắn thêm (lắm khi khác lô chip nhớ hoặc cắm 4 thanh DDR5 sẽ khó kéo bus cao)."
+        ),
+        follow_ups=(
+            "Giá RAM DDR5 32GB hiện nay khoảng bao nhiêu?",
+            "Nên cắm 1 thanh RAM hay 2 thanh Dual-Channel?",
+            "Cắm 2 thanh RAM khác dung lượng (8GB + 16GB) chạy chung được không?",
         ),
     ),
 )

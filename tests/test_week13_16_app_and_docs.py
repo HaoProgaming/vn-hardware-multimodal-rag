@@ -593,10 +593,65 @@ class TestPricingWebSearchAndLan(unittest.TestCase):
             fake_ws = _FakeWebSearcher()
             svc.advisor.web_searcher = fake_ws
 
-            # 2a. Unknown hardware query triggers live web search instead of hallucinating
+            # 2a. Unknown hardware: irrelevant web pages (about RAM) must be REJECTED, answer honestly says not released/unverified
             r_unk = svc.public_chat(query_text="Card đồ họa RTX 6090 Titan giá bao nhiêu?", session_id="ws-1")
-            self.assertIn("https://gearvn.com/collections/ram-ddr5-32gb", r_unk["answer"])
+            self.assertNotIn("https://gearvn.com/collections/ram-ddr5-32gb", r_unk["answer"])
+            self.assertIn("chưa tìm thấy nguồn đáng tin cậy", r_unk["answer"])
+            self.assertIn("chưa được hãng công bố", r_unk["answer"])
+            self.assertEqual(r_unk["citations"], [])
             self.assertEqual(len(fake_ws.calls), 1)
+
+            # 2a'. Rumor / leak / forum pages about unreleased RTX 6090 MUST also be rejected
+            class _RumorWebSearcher(_FakeWebSearcher):
+                def search_hardware_vietnam(self, query: str, price_focus: bool = False, max_results: int | None = None):
+                    self.calls.append(query)
+                    return [
+                        WebSearchResult(
+                            title="RTX 6090 AI Edition 48GB ra mắt tháng 9/2025",
+                            url="https://vnxf.vn/threads/rtx-6090-ra-mat.123/",
+                            snippet="Bài viết diễn đàn đồn đoán về RTX 6090.",
+                            domain="vnxf.vn",
+                        ),
+                        WebSearchResult(
+                            title="NVIDIA RTX 6090 Rubin release leak - Moore's Law Is Dead",
+                            url="https://www.notebookcheck.net/RTX-6090-leak.html",
+                            snippet="Leaked rumors claim RTX 6090 may arrive in 2027.",
+                            domain="notebookcheck.net",
+                        ),
+                        WebSearchResult(
+                            title="NVIDIA Rubin RTX 6090 news & rumors",
+                            url="https://www.techpowerup.com/news/rtx-6090-rumors",
+                            snippet="Early rumors regarding next-gen Rubin lineup in 2027.",
+                            domain="techpowerup.com",
+                        ),
+                    ]
+
+            svc.advisor.web_searcher = _RumorWebSearcher()
+            r_rumor = svc.public_chat(query_text="RTX 6090 khi nào ra mắt?", session_id="ws-1b")
+            self.assertNotIn("vnxf.vn", r_rumor["answer"])
+            self.assertNotIn("notebookcheck.net", r_rumor["answer"])
+            self.assertNotIn("techpowerup.com", r_rumor["answer"])
+            self.assertIn("chưa được hãng công bố", r_rumor["answer"])
+            self.assertIn("chưa ra mắt chính thức", r_rumor["answer"])
+            self.assertEqual(r_rumor["citations"], [])
+
+            # 2a''. Official / major Vietnamese retail product pages with matching SKU ARE allowed
+            class _VerifiedRetailWebSearcher(_FakeWebSearcher):
+                def search_hardware_vietnam(self, query: str, price_focus: bool = False, max_results: int | None = None):
+                    self.calls.append(query)
+                    return [
+                        WebSearchResult(
+                            title="CPU Intel Core Ultra 5 245K chính hãng tại GearVN",
+                            url="https://gearvn.com/products/cpu-intel-core-ultra-5-245k",
+                            snippet="Intel Core Ultra 5 245K LGA1851 chính hãng bảo hành 36 tháng.",
+                            domain="gearvn.com",
+                        )
+                    ]
+
+            svc.advisor.web_searcher = _VerifiedRetailWebSearcher()
+            r_rel = svc.public_chat(query_text="Tìm trên mạng giá CPU Intel Core Ultra 5 245K", session_id="ws-1c")
+            self.assertIn("https://gearvn.com/products/cpu-intel-core-ultra-5-245k", r_rel["answer"])
+            svc.advisor.web_searcher = fake_ws
 
             # 2b. Explicit non-hardware OOD MUST NOT trigger web search and still refuses strictly
             r_ood = svc.public_chat(query_text="Cách nấu phở bò ngon nhất?", session_id="ws-2")
@@ -869,8 +924,65 @@ class TestGolden40InteractiveSuite(unittest.TestCase):
             self.assertIn("đ", r_psu_p["answer"])
 
             r_miss_p = svc.public_chat(query_text="giá RTX 6090 bao nhiêu?")
-            self.assertIn("chưa có sản phẩm khớp", r_miss_p["answer"].lower())
+            self.assertIn("không có `rtx 6090`", r_miss_p["answer"].lower())
+            self.assertIn("chưa ra mắt chính thức", r_miss_p["answer"].lower())
             self.assertEqual(r_miss_p["citations"], [])
+
+            # 6c. Exact non-Ti GPU matching, comparison follow-ups, KB entries, iGPU, sales & vague prompts
+            r_cmp = svc.public_chat(query_text="so sánh RTX 5070 và RX 9070 XT", session_id="g5-cmp")
+            self.assertIn("RTX 5070", r_cmp["answer"])
+            self.assertNotIn("RTX 5070 Ti", r_cmp["answer"])
+            self.assertIn("RX 9070 XT** nhiều hơn `4GB` VRAM", r_cmp["answer"])
+            self.assertIn("RTX 5070** tiết kiệm điện hơn", r_cmp["answer"])
+            r_cmp_fu = svc.public_chat(query_text="con nào rẻ hơn", session_id="g5-cmp")
+            self.assertIn("RTX 5070", r_cmp_fu["answer"])
+            self.assertIn("rẻ hơn", r_cmp_fu["answer"])
+
+            r_cmp_unk = svc.public_chat(query_text="so sánh RTX 5090 và RTX 6090", session_id="g5-cmp-unk")
+            self.assertIn("chưa ra mắt chính thức", r_cmp_unk["answer"].lower())
+            self.assertEqual(r_cmp_unk["citations"], [])
+
+            r_psu_4070 = svc.public_chat(query_text="nguồn 650W có chạy nổi RTX 4070 không", session_id="g5-psu1")
+            self.assertIn("ĐỦ CÔNG SUẤT", r_psu_4070["answer"])
+            r_psu_5090 = svc.public_chat(query_text="nguồn 550w chạy rtx 5090 được không", session_id="g5-psu2")
+            self.assertIn("CHƯA ĐẠT KHUYẾN NGHỊ", r_psu_5090["answer"])
+
+            r_aio_p = svc.public_chat(query_text="giá tản nhiệt AIO 360", session_id="g5-aio-p")
+            self.assertIn("360", r_aio_p["answer"])
+            self.assertIn("đ", r_aio_p["answer"])
+            r_i3_p = svc.public_chat(query_text="i3-12100 giá", session_id="g5-i3-p")
+            self.assertIn("2.250.000", r_i3_p["answer"])
+
+            r_imp1 = svc.public_chat(query_text="RTX 5050 có thông số sao?", session_id="g5-imp")
+            self.assertIn("130W", r_imp1["answer"])
+            r_imp2 = svc.public_chat(query_text="nguồn bao nhiêu W thì chạy nổi?", session_id="g5-imp")
+            self.assertIn("550W", r_imp2["answer"])
+            r_imp3 = svc.public_chat(query_text="vỏ case 300mm lắp vừa không?", session_id="g5-imp")
+            self.assertIn("300mm", r_imp3["answer"])
+
+            self.assertIn("xmp", svc.public_chat(query_text="XMP là gì", session_id="g5-kb")["answer"].lower())
+            self.assertIn("tương thích ngược", svc.public_chat(query_text="SSD gen4 và gen5 khác gì", session_id="g5-kb")["answer"].lower())
+            self.assertIn("2230", svc.public_chat(query_text="M.2 2230 khác 2280 thế nào", session_id="g5-kb")["answer"].lower())
+            self.assertIn("32gb", svc.public_chat(query_text="nên mua 16GB hay 32GB RAM", session_id="g5-kb")["answer"].lower())
+            self.assertIn("vram", svc.public_chat(query_text="VRAM 8GB có đủ năm 2026 không", session_id="g5-kb")["answer"].lower())
+
+            self.assertIn("Không", svc.public_chat(query_text="i5-12400F có iGPU không", session_id="g5-igpu")["answer"])
+            self.assertIn("Có", svc.public_chat(query_text="Ryzen 5 5600GT có iGPU không", session_id="g5-igpu")["answer"])
+
+            self.assertIn("6.800.000", svc.public_chat(query_text="Jetson Orin Nano giá bao nhiêu", session_id="g5-iot")["answer"])
+            r_pi = svc.public_chat(query_text="Raspberry Pi 5 có gì", session_id="g5-iot")
+            self.assertIn("Raspberry Pi", r_pi["answer"])
+
+            self.assertIn("sập nguồn", svc.public_chat(query_text="máy tự tắt khi chơi game", session_id="g5-trbl")["answer"].lower())
+            self.assertIn("thermal throttling", svc.public_chat(query_text="CPU nóng 95 độ", session_id="g5-trbl")["answer"].lower())
+
+            r_sale = svc.public_chat(query_text="bán cho tôi 1 cái RTX 5090", session_id="g5-sale")
+            self.assertIn("không trực tiếp bán hàng", r_sale["answer"])
+            r_war = svc.public_chat(query_text="có bảo hành không", session_id="g5-sale")
+            self.assertIn("bảo hành", r_war["answer"].lower())
+
+            r_vague = svc.public_chat(query_text="giá", session_id="g5-vague")
+            self.assertIn("linh kiện", r_vague["answer"].lower())
 
             blur_p = PROJECT_ROOT / "data/train_val_router/images/blur_pcb_000.png"
             self.assertIn("hơi mờ", svc.public_chat(query_text="card gì đây", image_bytes=blur_p.read_bytes(), image_filename="blur_pcb_000.png")["answer"])
