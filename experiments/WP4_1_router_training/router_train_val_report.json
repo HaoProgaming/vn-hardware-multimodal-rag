@@ -1,0 +1,98 @@
+{
+  "seed": 42,
+  "backend": "local_tfidf_logreg",
+  "checkpoint_dir": "models/router_local_v1",
+  "strict_disjoint_from_test_gold": true,
+  "train_split": "data/train_val_router/train_router.jsonl",
+  "val_split": "data/train_val_router/val_router.jsonl",
+  "train_metrics": {
+    "samples": 900,
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "mean_latency_ms": 3.8299,
+    "p95_latency_ms": 10.8944,
+    "max_latency_ms": 20.2367,
+    "confusion_matrix": [
+      [
+        300,
+        0,
+        0
+      ],
+      [
+        0,
+        300,
+        0
+      ],
+      [
+        0,
+        0,
+        300
+      ]
+    ],
+    "per_class": {
+      "TEXT_ONLY": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 300
+      },
+      "VISUAL_REQUIRED": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 300
+      },
+      "BLURRY_OR_IRRELEVANT": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 300
+      }
+    }
+  },
+  "val_metrics": {
+    "samples": 225,
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "mean_latency_ms": 2.7754,
+    "p95_latency_ms": 5.696,
+    "max_latency_ms": 6.8009,
+    "confusion_matrix": [
+      [
+        75,
+        0,
+        0
+      ],
+      [
+        0,
+        75,
+        0
+      ],
+      [
+        0,
+        0,
+        75
+      ]
+    ],
+    "per_class": {
+      "TEXT_ONLY": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 75
+      },
+      "VISUAL_REQUIRED": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 75
+      },
+      "BLURRY_OR_IRRELEVANT": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 75
+      }
+    }
+  }
+}

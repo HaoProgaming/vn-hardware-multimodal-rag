@@ -1,0 +1,220 @@
+{
+  "run_id": "B1_text_rag",
+  "execution_mode": "local_verify",
+  "hardware_profile": "local_rtx3050_4gb",
+  "overall": {
+    "count": 400,
+    "tier1_retrieval": {
+      "recall@1": 0.3743,
+      "recall@3": 0.4143,
+      "recall@4": 0.4214,
+      "recall@5": 0.4214,
+      "recall@10": 0.4214,
+      "mrr@10": 0.4343,
+      "evaluated_queries": 350
+    },
+    "tier2_quality": {
+      "factual_correctness_mean_0_2": 0.95,
+      "factual_correctness_pct": 47.5,
+      "exact_score_2_rate_pct": 39.75,
+      "partial_score_1_rate_pct": 15.5,
+      "fail_score_0_rate_pct": 44.75,
+      "faithfulness_mean": 1.0,
+      "hallucination_rate_pct": 18.75,
+      "refusal_rate_pct": 42.0
+    },
+    "tier3_efficiency": {
+      "mean_t_retrieval_ms": 8.24,
+      "mean_t_vqe_ms": 0.0,
+      "mean_t_gen_ms": 0.04,
+      "mean_t_total_ms": 8.31,
+      "p95_t_total_ms": 9.63,
+      "mean_tokens_per_sec": 2644811.93,
+      "peak_vram_gb": 0.0
+    },
+    "error_taxonomy_counts": {
+      "OK": 159,
+      "ERR_SYNTHESIS_REASONING": 36,
+      "ERR_RETRIEVAL_MISMATCH": 179,
+      "ERR_VISION_OCR": 26
+    }
+  },
+  "by_scenario": {
+    "T1": {
+      "count": 150,
+      "tier1_retrieval": {
+        "recall@1": 0.8667,
+        "recall@3": 0.9533,
+        "recall@4": 0.9567,
+        "recall@5": 0.9567,
+        "recall@10": 0.9567,
+        "mrr@10": 1.0,
+        "evaluated_queries": 150
+      },
+      "tier2_quality": {
+        "factual_correctness_mean_0_2": 1.66,
+        "factual_correctness_pct": 83.0,
+        "exact_score_2_rate_pct": 76.0,
+        "partial_score_1_rate_pct": 14.0,
+        "fail_score_0_rate_pct": 10.0,
+        "faithfulness_mean": 1.0,
+        "hallucination_rate_pct": 10.0,
+        "refusal_rate_pct": 0.0
+      },
+      "tier3_efficiency": {
+        "mean_t_retrieval_ms": 10.13,
+        "mean_t_vqe_ms": 0.0,
+        "mean_t_gen_ms": 0.03,
+        "mean_t_total_ms": 10.19,
+        "p95_t_total_ms": 10.8,
+        "mean_tokens_per_sec": 4263953.5,
+        "peak_vram_gb": 0.0
+      },
+      "error_taxonomy_counts": {
+        "OK": 114,
+        "ERR_SYNTHESIS_REASONING": 36
+      }
+    },
+    "T2": {
+      "count": 150,
+      "tier1_retrieval": {
+        "recall@1": 0.0067,
+        "recall@3": 0.0133,
+        "recall@4": 0.0267,
+        "recall@5": 0.0267,
+        "recall@10": 0.0267,
+        "mrr@10": 0.0133,
+        "evaluated_queries": 150
+      },
+      "tier2_quality": {
+        "factual_correctness_mean_0_2": 0.1267,
+        "factual_correctness_pct": 6.33,
+        "exact_score_2_rate_pct": 0.0,
+        "partial_score_1_rate_pct": 12.67,
+        "fail_score_0_rate_pct": 87.33,
+        "faithfulness_mean": 1.0,
+        "hallucination_rate_pct": 18.0,
+        "refusal_rate_pct": 82.0
+      },
+      "tier3_efficiency": {
+        "mean_t_retrieval_ms": 6.77,
+        "mean_t_vqe_ms": 0.0,
+        "mean_t_gen_ms": 0.04,
+        "mean_t_total_ms": 6.84,
+        "p95_t_total_ms": 7.89,
+        "mean_tokens_per_sec": 1089628.24,
+        "peak_vram_gb": 0.0
+      },
+      "error_taxonomy_counts": {
+        "ERR_RETRIEVAL_MISMATCH": 146,
+        "ERR_VISION_OCR": 4
+      }
+    },
+    "T3": {
+      "count": 100,
+      "tier1_retrieval": {
+        "recall@1": 0.0,
+        "recall@3": 0.0,
+        "recall@4": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0,
+        "evaluated_queries": 50
+      },
+      "tier2_quality": {
+        "factual_correctness_mean_0_2": 1.12,
+        "factual_correctness_pct": 56.0,
+        "exact_score_2_rate_pct": 45.0,
+        "partial_score_1_rate_pct": 22.0,
+        "fail_score_0_rate_pct": 33.0,
+        "faithfulness_mean": 1.0,
+        "hallucination_rate_pct": 33.0,
+        "refusal_rate_pct": 45.0
+      },
+      "tier3_efficiency": {
+        "mean_t_retrieval_ms": 7.62,
+        "mean_t_vqe_ms": 0.0,
+        "mean_t_gen_ms": 0.04,
+        "mean_t_total_ms": 7.68,
+        "p95_t_total_ms": 8.72,
+        "mean_tokens_per_sec": 2548875.1,
+        "peak_vram_gb": 0.0
+      },
+      "error_taxonomy_counts": {
+        "OK": 45,
+        "ERR_RETRIEVAL_MISMATCH": 33,
+        "ERR_VISION_OCR": 22
+      }
+    },
+    "T3a": {
+      "count": 50,
+      "tier1_retrieval": {
+        "recall@1": 0.0,
+        "recall@3": 0.0,
+        "recall@4": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0,
+        "evaluated_queries": 0
+      },
+      "tier2_quality": {
+        "factual_correctness_mean_0_2": 1.8,
+        "factual_correctness_pct": 90.0,
+        "exact_score_2_rate_pct": 90.0,
+        "partial_score_1_rate_pct": 0.0,
+        "fail_score_0_rate_pct": 10.0,
+        "faithfulness_mean": 1.0,
+        "hallucination_rate_pct": 10.0,
+        "refusal_rate_pct": 90.0
+      },
+      "tier3_efficiency": {
+        "mean_t_retrieval_ms": 7.05,
+        "mean_t_vqe_ms": 0.0,
+        "mean_t_gen_ms": 0.04,
+        "mean_t_total_ms": 7.12,
+        "p95_t_total_ms": 7.73,
+        "mean_tokens_per_sec": 818371.96,
+        "peak_vram_gb": 0.0
+      },
+      "error_taxonomy_counts": {
+        "OK": 45,
+        "ERR_RETRIEVAL_MISMATCH": 5
+      }
+    },
+    "T3b": {
+      "count": 50,
+      "tier1_retrieval": {
+        "recall@1": 0.0,
+        "recall@3": 0.0,
+        "recall@4": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0,
+        "evaluated_queries": 50
+      },
+      "tier2_quality": {
+        "factual_correctness_mean_0_2": 0.44,
+        "factual_correctness_pct": 22.0,
+        "exact_score_2_rate_pct": 0.0,
+        "partial_score_1_rate_pct": 44.0,
+        "fail_score_0_rate_pct": 56.0,
+        "faithfulness_mean": 1.0,
+        "hallucination_rate_pct": 56.0,
+        "refusal_rate_pct": 0.0
+      },
+      "tier3_efficiency": {
+        "mean_t_retrieval_ms": 8.19,
+        "mean_t_vqe_ms": 0.0,
+        "mean_t_gen_ms": 0.03,
+        "mean_t_total_ms": 8.25,
+        "p95_t_total_ms": 8.77,
+        "mean_tokens_per_sec": 4279378.24,
+        "peak_vram_gb": 0.0
+      },
+      "error_taxonomy_counts": {
+        "ERR_RETRIEVAL_MISMATCH": 28,
+        "ERR_VISION_OCR": 22
+      }
+    }
+  }
+}

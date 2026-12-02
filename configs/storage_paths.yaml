@@ -1,0 +1,36 @@
+# ==============================================================================
+# CẤU HÌNH ĐƯỜNG DẪN LƯU TRỮ TẬP TRUNG TRÊN Ổ E: (DỄ DÀNG ĐIỀU CHỈNH SAU NÀY)
+# ==============================================================================
+# Mọi đường dẫn tương đối ("./...") được tính tự động từ thư mục gốc dự án
+# (e:\vn-hardware-multimodal-rag). Bạn cũng có thể điền đường dẫn tuyệt đối
+# (ví dụ: "E:/AI_Storage/hf_cache" hoặc "F:/vn-hardware-data/...") hoặc ghi đè
+# nhanh qua biến môi trường VN_RAG_STORAGE_ROOT mà không cần sửa code Python.
+
+storage:
+  root_dir: "./storage"
+  hf_cache_dir: "./storage/hf_cache"         # Trọng số HuggingFace (Qwen2.5, Qwen2.5-VL, PhoWhisper...)
+  torch_cache_dir: "./storage/torch_cache"   # Cache PyTorch / Torch Hub / Inductors
+  pip_cache_dir: "./storage/pip_cache"       # Cache cài đặt gói pip
+  temp_dir: "./storage/tmp"                  # File ảnh/âm thanh upload tạm thời (tránh ghi vào ổ C:)
+  logs_dir: "./storage/logs"                 # Nhật ký khởi động & thực thi server
+
+resources:
+  python_venv_candidates:
+    - "./.venv/Scripts/python.exe"
+    - "E:/NLP/.venv/Scripts/python.exe"
+    - "D:/NLP/.venv/Scripts/python.exe"
+  vncorenlp_dir: "./models/vncorenlp"        # Bộ tách từ tiếng Việt VnCoreNLP trên ổ E:
+  stt_local_dir: "./models/phowhisper_small_safetensors"  # Bản PhoWhisper chuẩn hóa safetensors trên ổ E:
+  router_checkpoint_dir: "./models/router_local_v1"
+  qdrant_local_dir: "./data/qdrant_local"    # Chỉ mục BM25 + Dense Vector lưu sẵn trên đĩa E:
+  chunks_jsonl: "./data/processed_chunks/hardware_chunks_v1.jsonl"
+  telemetry_jsonl: "./experiments/app_telemetry.jsonl"
+
+startup_preload:
+  enabled: true                              # Tự động nạp sẵn toàn bộ tài nguyên ngay khi bật Server
+  preload_catalog_and_rag: true              # Nạp sẵn 1.650 sản phẩm + BM25 + Dense + Reranker + chạy nháp 1 truy vấn
+  preload_vncorenlp_jvm: true                # Khởi động sẵn JVM VnCoreNLP & tách thử câu mẫu (0ms chờ lượt đầu)
+  preload_router_and_blur: true              # Nạp sẵn Router + OpenCV/PIL kiểm tra ảnh mờ Laplacian
+  preload_stt_model: true                    # Nạp sẵn PhoWhisper STT lên CPU RAM (bấm Mic nói là nhận ngay)
+  preload_gpu_llm: true                      # Nạp sẵn LLM 4-bit vào VRAM + chạy nháp 1 vòng sinh CUDA kernel
+  gpu_warmup_role: "text_llm"                # "text_llm" (ưu tiên hỏi đáp nhanh) hoặc "grounded_vlm" (ưu tiên gửi ảnh)

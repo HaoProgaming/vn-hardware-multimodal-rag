@@ -13,8 +13,13 @@ from __future__ import annotations
 import base64
 from contextlib import asynccontextmanager
 import json
+import os
 from pathlib import Path
 from typing import Any
+
+from src.app.storage_config import apply_storage_environment
+
+apply_storage_environment()
 
 from src.app.auth import AdminAuthManager
 from src.app.service import MultimodalAssistantService
@@ -29,6 +34,7 @@ def create_app(
     mode: str = "local_verify",
     hardware_profile_name: str | None = None,
     use_hf_retriever: bool = False,
+    preload_on_startup: bool | None = None,
 ) -> Any:
     """Creates async FastAPI app serving Web 1 (`/`) and protected Web 2 (`/admin`)."""
     from fastapi import FastAPI, File, Form, Request, UploadFile
@@ -40,10 +46,17 @@ def create_app(
         use_hf_retriever=use_hf_retriever,
     )
     auth = AdminAuthManager()
+    should_preload = (
+        preload_on_startup
+        if preload_on_startup is not None
+        else (os.environ.get("VN_RAG_PRELOAD_ON_STARTUP", "").strip() == "1")
+    )
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
         try:
+            if should_preload:
+                service.warmup_all()
             yield
         finally:
             service.close()

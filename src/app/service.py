@@ -18,7 +18,18 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 from typing import Any
+
+from src.app.storage_config import (
+    apply_storage_environment,
+    ensure_vncorenlp_on_e_drive,
+    get_active_storage_config,
+    get_available_commit_mb,
+)
+
+# Pin HF_HOME, TORCH_HOME, PIP_CACHE_DIR, and TMP/TEMP onto Drive E: before heavy imports
+_BOOT_STORAGE_CFG = apply_storage_environment()
 
 from src.app.smart_advisor import SmartHardwareAdvisor
 from src.app.stt_whisper import VietnameseHardwareSTT
@@ -147,10 +158,12 @@ class _NoMmapSafeSlice:
         if end == start:
             tensor = torch.empty(shape, dtype=dtype)
         else:
+            n_bytes = int(end) - int(start)
+            buf = bytearray(n_bytes)
             with open(self._path, "rb") as fh:
                 fh.seek(self._data_offset + int(start))
-                raw = fh.read(int(end) - int(start))
-            tensor = torch.frombuffer(bytearray(raw), dtype=dtype).reshape(shape)
+                fh.readinto(buf)
+            tensor = torch.frombuffer(buf, dtype=dtype).reshape(shape)
         return tensor if key is Ellipsis else tensor[key]
 
 
@@ -241,6 +254,7 @@ class MultimodalAssistantService:
         telemetry_path: Path | str | None = "experiments/app_telemetry.jsonl",
         enable_web_search: bool = True,
     ) -> None:
+        self.storage_config = get_active_storage_config()
         self.mode = mode
         self.hardware_profile = detect_hardware_profile(hardware_profile_name)
         if self.mode == "live_engine":
@@ -248,18 +262,25 @@ class MultimodalAssistantService:
         self.use_hf_retriever = use_hf_retriever
         self.enable_web_search = bool(enable_web_search)
         self._lock = threading.Lock()
+        self.warmup_report: dict[str, Any] = {"warmed_up": False, "total_ms": 0.0, "stages": {}}
 
+        eff_tel = telemetry_path if telemetry_path != "experiments/app_telemetry.jsonl" else self.storage_config.telemetry_jsonl
         t_path = (
-            (PROJECT_ROOT / telemetry_path)
-            if (telemetry_path and not Path(telemetry_path).is_absolute())
-            else (Path(telemetry_path) if telemetry_path else None)
+            (PROJECT_ROOT / eff_tel)
+            if (eff_tel and not Path(eff_tel).is_absolute())
+            else (Path(eff_tel) if eff_tel else None)
         )
         self.telemetry_store = TelemetryStore(log_path=t_path)
+
+        # Initialize VnCoreNLP directly from E:-drive models/vncorenlp before building retriever
+        ensure_vncorenlp_on_e_drive(self.storage_config)
 
         p_cfg = load_yaml(PROJECT_ROOT / "configs/p_proposed_system.yaml")
         self.retriever = HybridRetriever.from_config(
             pipeline_config=p_cfg,
             hardware_profile=self.hardware_profile,
+            qdrant_dir=self.storage_config.qdrant_local_dir,
+            chunks_path=self.storage_config.chunks_jsonl,
             use_hf_models=use_hf_retriever,
         )
         self.stt = VietnameseHardwareSTT(
@@ -267,6 +288,7 @@ class MultimodalAssistantService:
                 self.hardware_profile.get("stt", {}).get("model_name", "vinai/PhoWhisper-small")
             ),
             device=str(self.hardware_profile.get("stt", {}).get("device", "cpu")),
+            local_model_dir=self.storage_config.stt_local_dir,
         )
         self._pipelines: dict[str, Any] = {
             "P": ProposedSystemPipeline(
@@ -274,12 +296,185 @@ class MultimodalAssistantService:
                 retriever=self.retriever,
                 mode=self.mode,
                 use_hf_retriever=self.use_hf_retriever,
+                router_checkpoint_dir=self.storage_config.router_checkpoint_dir,
             )
         }
         self.advisor = SmartHardwareAdvisor(
             retriever=self.retriever,
             enable_web_search=self.enable_web_search,
         )
+
+    def warmup_all(
+        self,
+        preload_stt: bool | None = None,
+        preload_gpu_llm: bool | None = None,
+        gpu_role: str | None = None,
+        verbose: bool = False,
+    ) -> dict[str, Any]:
+        """Preloads & warms up VnCoreNLP, Hybrid RAG, Catalog, Router/Blur, STT, and GPU LLM."""
+        import gc
+
+        st_cfg = self.storage_config
+        eff_stt = st_cfg.preload_stt_model if preload_stt is None else bool(preload_stt)
+        eff_gpu = st_cfg.preload_gpu_llm if preload_gpu_llm is None else bool(preload_gpu_llm)
+        eff_role = str(gpu_role or st_cfg.gpu_warmup_role or "text_llm")
+
+        t_all = time.perf_counter()
+        stages: dict[str, Any] = {}
+
+        with self._lock:
+            # Stage 1: VnCoreNLP JVM on Drive E:
+            if st_cfg.preload_vncorenlp_jvm:
+                t1 = time.perf_counter()
+                vn_backend = ensure_vncorenlp_on_e_drive(st_cfg)
+                self.retriever.tokenizer.tokenize("Bộ vi xử lý Intel Core Ultra 9 285K DDR5")
+                stages["vncorenlp"] = {
+                    "status": "ready",
+                    "backend": vn_backend,
+                    "path": str(st_cfg.vncorenlp_dir),
+                    "ms": round((time.perf_counter() - t1) * 1000.0, 2),
+                }
+                if verbose:
+                    print(f"  [Preload 1/5] VnCoreNLP ({vn_backend}) -> {stages['vncorenlp']['ms']} ms")
+
+            # Stage 2: Hybrid RAG (BM25 + Dense + Reranker) + 1,650-Product Catalog + SmartHardwareAdvisor
+            if st_cfg.preload_catalog_and_rag:
+                t2 = time.perf_counter()
+                self.retriever.retrieve("Card đồ họa ASUS ROG RTX 5090 32GB", mode="hybrid_rerank", top_n=4)
+                self.advisor.try_handle("card mạnh nhất hiện nay", session_id="__startup_warmup__", mode=self.mode)
+                self.advisor.memory.delete_session("__startup_warmup__")
+                stages["catalog_and_rag"] = {
+                    "status": "ready",
+                    "products": len(self.advisor.catalog.products),
+                    "chunks": len(self.retriever.bm25_index.chunks),
+                    "ms": round((time.perf_counter() - t2) * 1000.0, 2),
+                }
+                if verbose:
+                    print(
+                        f"  [Preload 2/5] Catalog ({stages['catalog_and_rag']['products']} SP) & Hybrid RAG "
+                        f"({stages['catalog_and_rag']['chunks']} chunks) -> {stages['catalog_and_rag']['ms']} ms"
+                    )
+
+            # Stage 3: Adaptive Multimodal Router & Laplacian Blur Detector
+            if st_cfg.preload_router_and_blur:
+                t3 = time.perf_counter()
+                pipe_p = self._pipelines["P"]
+                fd_w, tmp_w = tempfile.mkstemp(suffix=".png", prefix="warmup_blur_", dir=str(st_cfg.temp_dir))
+                os.close(fd_w)
+                try:
+                    from PIL import Image, ImageDraw
+
+                    img_w = Image.new("RGB", (64, 64), color=(240, 240, 240))
+                    drw = ImageDraw.Draw(img_w)
+                    for x in range(0, 64, 8):
+                        drw.line([(x, 0), (x, 63)], fill=(20, 20, 20), width=2)
+                    img_w.save(tmp_w, format="PNG")
+                    pipe_p.router.route("Kiểm tra mã linh kiện trên ảnh", image_path=tmp_w)
+                finally:
+                    try:
+                        os.remove(tmp_w)
+                    except OSError:
+                        pass
+                stages["router_and_blur"] = {
+                    "status": "ready",
+                    "checkpoint_loaded": bool(pipe_p.router._local_bundle is not None or pipe_p.router._classifier is not None),
+                    "ms": round((time.perf_counter() - t3) * 1000.0, 2),
+                }
+                if verbose:
+                    print(f"  [Preload 3/5] Adaptive Router & Laplacian Blur -> {stages['router_and_blur']['ms']} ms")
+
+            # Stage 4: GPU 4-Bit LLM + CUDA Forward-Pass Kernel Warm-up FIRST (unfragmented host/GPU memory)
+            if self.mode == "live_engine" and eff_gpu:
+                t4 = time.perf_counter()
+                gc.collect()
+                try:
+                    import torch
+
+                    pipe_p = self._pipelines["P"]
+                    role_key = pipe_p.grounded_role if eff_role == "grounded_vlm" else pipe_p.fast_text_role
+                    eng = pipe_p._get_engine(role_key)
+                    if hasattr(eng, "load"):
+                        eng.load()
+                    gc.collect()
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                    if get_available_commit_mb() >= 300.0:
+                        eng.generate(
+                            system_prompt="Trả lời đúng 1 từ.",
+                            user_prompt="Sẵn sàng",
+                            image_path=None,
+                            max_new_tokens=2,
+                            temperature=0.0,
+                        )
+                    gc.collect()
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                    stages["gpu_llm"] = {
+                        "status": "ready",
+                        "role": role_key,
+                        "model_name": getattr(eng, "resolved_model_name", getattr(eng, "model_name", "")),
+                        "ms": round((time.perf_counter() - t4) * 1000.0, 2),
+                    }
+                    if verbose:
+                        print(
+                            f"  [Preload 4/5] GPU 4-Bit Engine ({stages['gpu_llm']['model_name']}) "
+                            f"+ CUDA Warm-up -> {stages['gpu_llm']['ms']} ms"
+                        )
+                except Exception as exc:
+                    stages["gpu_llm"] = {
+                        "status": "deferred",
+                        "error": repr(exc),
+                        "ms": round((time.perf_counter() - t4) * 1000.0, 2),
+                    }
+                    if verbose:
+                        print(f"  [Preload 4/5] GPU Engine preload deferred ({exc!r})")
+            else:
+                stages["gpu_llm"] = {"status": "skipped", "mode": self.mode}
+
+            # Stage 5: PhoWhisper Speech-to-Text on CPU RAM (local safetensors on Drive E:, 0 MB GPU VRAM)
+            if eff_stt:
+                t5 = time.perf_counter()
+                gc.collect()
+                avail_mb = get_available_commit_mb()
+                if avail_mb < 900.0:
+                    stages["stt_phowhisper"] = {
+                        "status": "cached_on_disk_e",
+                        "source": str(st_cfg.stt_local_dir),
+                        "available_commit_mb": avail_mb,
+                        "ms": round((time.perf_counter() - t5) * 1000.0, 2),
+                    }
+                    if verbose:
+                        print(
+                            f"  [Preload 5/5] PhoWhisper STT sẵn sàng Safetensors trên ổ E: ({st_cfg.stt_local_dir.name}) "
+                            f"[Giữ {avail_mb:.0f} MB Virtual Commit dự phòng do pagefile ổ C: gần đầy]"
+                        )
+                else:
+                    try:
+                        stt_res = self.stt.preload()
+                        stages["stt_phowhisper"] = {"status": "ready", **stt_res}
+                        if verbose:
+                            print(
+                                f"  [Preload 5/5] PhoWhisper STT ({self.stt.model_name} on {self.stt.device}) "
+                                f"-> {stt_res['warmup_ms']} ms"
+                            )
+                    except Exception as exc:
+                        stages["stt_phowhisper"] = {
+                            "status": "deferred",
+                            "error": repr(exc),
+                            "ms": round((time.perf_counter() - t5) * 1000.0, 2),
+                        }
+                        if verbose:
+                            print(f"  [Preload 5/5] PhoWhisper STT deferred ({exc!r})")
+            else:
+                stages["stt_phowhisper"] = {"status": "skipped"}
+
+        total_ms = round((time.perf_counter() - t_all) * 1000.0, 2)
+        self.warmup_report = {
+            "warmed_up": True,
+            "total_ms": total_ms,
+            "stages": stages,
+        }
+        return self.warmup_report
 
     def _get_pipeline(self, variant: str) -> Any:
         key = variant.upper()
@@ -317,6 +512,9 @@ class MultimodalAssistantService:
             "reranker_backend": self.retriever.reranker.backend,
             "router_checkpoint_loaded": self._pipelines["P"].router._local_bundle is not None
             or self._pipelines["P"].router._classifier is not None,
+            "stt_loaded": self.stt.is_loaded,
+            "storage_root": str(self.storage_config.root_dir),
+            "warmed_up": bool(self.warmup_report.get("warmed_up")),
             "supported_variants": ["P", "B1", "B2", "B0"],
         }
 
@@ -374,6 +572,8 @@ class MultimodalAssistantService:
 
         return {
             "system_health": self.health(),
+            "storage_config": self.storage_config.to_summary_dict(),
+            "warmup_report": self.warmup_report,
             "gpu_info": gpu_info,
             "frozen_test_integrity": {
                 "sha256_verified": sha_verified,
@@ -534,7 +734,11 @@ class MultimodalAssistantService:
 
             if audio_bytes:
                 suffix = Path(audio_filename or "audio.wav").suffix or ".wav"
-                fd, tmp_audio = tempfile.mkstemp(suffix=suffix, prefix="chat_aud_")
+                fd, tmp_audio = tempfile.mkstemp(
+                    suffix=suffix,
+                    prefix="chat_aud_",
+                    dir=str(self.storage_config.temp_dir),
+                )
                 os.close(fd)
                 Path(tmp_audio).write_bytes(audio_bytes)
                 tmp_files.append(tmp_audio)
@@ -554,7 +758,11 @@ class MultimodalAssistantService:
             img_path: str | None = None
             if image_bytes:
                 suffix = Path(image_filename or "upload.png").suffix or ".png"
-                fd, tmp_img = tempfile.mkstemp(suffix=suffix, prefix="chat_img_")
+                fd, tmp_img = tempfile.mkstemp(
+                    suffix=suffix,
+                    prefix="chat_img_",
+                    dir=str(self.storage_config.temp_dir),
+                )
                 os.close(fd)
                 Path(tmp_img).write_bytes(image_bytes)
                 tmp_files.append(tmp_img)
@@ -564,6 +772,10 @@ class MultimodalAssistantService:
             suggestions: list[str] = []
             standalone_query = effective_query
             was_rewritten = False
+            generation = {
+                "advisor_calls": 0, "advisor_completed": 0, "latency_ms": 0.0,
+                "peak_vram_gb": None, "fallback": None,
+            }
             with self._lock:
                 pipe = self._get_pipeline(variant)
                 advisor_res: dict[str, Any] | None = None
@@ -575,21 +787,35 @@ class MultimodalAssistantService:
                     llm_fn = None
                     if self.mode == "live_engine":
                         def _call_fast_llm(sys_p: str, usr_p: str, max_tok: int) -> str:
+                            import torch
+
+                            generation["advisor_calls"] += 1
+                            started = time.perf_counter()
+                            if torch.cuda.is_available():
+                                torch.cuda.reset_peak_memory_stats()
                             try:
-                                return pipe._get_engine(pipe.fast_text_role).generate(
+                                answer = pipe._get_engine(pipe.fast_text_role).generate(
                                     system_prompt=sys_p,
                                     user_prompt=usr_p,
                                     image_path=None,
                                     max_new_tokens=max_tok,
                                     temperature=0.0,
                                 )
+                                generation["advisor_completed"] += 1
+                                return answer
                             except (RuntimeError, OSError, MemoryError) as exc:
+                                generation["fallback"] = "engine_error"
                                 if _is_resource_exhaustion_error(exc):
-                                    import torch
+                                    generation["fallback"] = "resource_exhaustion"
                                     if torch.cuda.is_available():
                                         torch.cuda.empty_cache()
                                     return ""
                                 raise
+                            finally:
+                                generation["latency_ms"] += round((time.perf_counter() - started) * 1000, 2)
+                                if torch.cuda.is_available():
+                                    peak = round(torch.cuda.max_memory_allocated() / 1024**3, 4)
+                                    generation["peak_vram_gb"] = max(peak, generation["peak_vram_gb"] or 0)
                         llm_fn = _call_fast_llm
                     advisor_res = self.advisor.try_handle(
                         query_text=standalone_query,
@@ -600,6 +826,8 @@ class MultimodalAssistantService:
 
                 if advisor_res is not None:
                     result = advisor_res
+                    if generation["fallback"] is None:
+                        generation["fallback"] = result.get("generation_fallback")
                     suggestions = list(result.get("suggestions", []))
                 else:
                     try:
@@ -611,6 +839,7 @@ class MultimodalAssistantService:
                         pipe.close()
                         if torch.cuda.is_available():
                             torch.cuda.empty_cache()
+                        generation["fallback"] = "pipeline_resource_exhaustion"
                         prev_mode = pipe.mode
                         pipe.mode = "local_verify"
                         try:
@@ -723,6 +952,7 @@ class MultimodalAssistantService:
                     "rewritten_query": standalone_query[:120],
                     "query_rewritten": was_rewritten,
                     "context_source": ctx_source,
+                    "generation": generation,
                     "top_rerank_score": top_rerank,
                     "approx_context_tokens": ctx_tokens,
                 }

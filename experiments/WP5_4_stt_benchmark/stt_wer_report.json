@@ -1,0 +1,103 @@
+{
+  "seed": 42,
+  "model_name": "vinai/PhoWhisper-small (post-ASR normalizer eval)",
+  "dataset": "data/stt_eval/hardware_codeswitch_50.jsonl",
+  "num_samples": 50,
+  "mean_wer_raw": 1.0563,
+  "mean_wer_normalized": 0.0195,
+  "relative_wer_reduction_pct": 98.15,
+  "mean_post_norm_latency_ms": 0.1658,
+  "note": "Đánh giá hiệu quả chuẩn hóa thuật ngữ pha trộn Anh-Việt trên 50 câu giả lập đầu ra PhoWhisper; khi có audio WAV thực tế trên máy chủ, gọi stt.transcribe_and_normalize(audio_path=...).",
+  "examples": [
+    {
+      "sample_id": "STT_CS_001",
+      "reference": "Card RTX 5090 cần nguồn bao nhiêu W?",
+      "raw_asr_hypothesis": "Card rờ tê ích năm không chín mươi cần nguồn bao nhiêu oát?",
+      "normalized_hypothesis": "Card RTX 5090 cần nguồn bao nhiêu W?",
+      "wer_raw": 1.0,
+      "wer_normalized": 0.0,
+      "post_norm_latency_ms": 2.675
+    },
+    {
+      "sample_id": "STT_CS_002",
+      "reference": "RAM DDR5 6000 chạy tốt với Mainboard không?",
+      "raw_asr_hypothesis": "Ram đê đê rờ năm sáu nghìn chạy tốt với mên bo không?",
+      "normalized_hypothesis": "Ram DDR5 6000 chạy tốt với Mainboard không?",
+      "wer_raw": 1.0,
+      "wer_normalized": 0.0,
+      "post_norm_latency_ms": 0.119
+    },
+    {
+      "sample_id": "STT_CS_003",
+      "reference": "Khe cắm PCIe 5.0 của CPU này hỗ trợ mấy làn?",
+      "raw_asr_hypothesis": "Khe cắm pê xê i e năm chấm không của xê pê u này hỗ trợ mấy làn?",
+      "normalized_hypothesis": "Khe cắm PCIe 5.0 của CPU này hỗ trợ mấy làn?",
+      "wer_raw": 0.9091,
+      "wer_normalized": 0.0,
+      "post_norm_latency_ms": 0.099
+    },
+    {
+      "sample_id": "STT_CS_004",
+      "reference": "Ổ SSD NVMe dài 80 mm phải không?",
+      "raw_asr_hypothesis": "Ổ ét ét đê en vê mờ e dài tám mươi mi li mét phải không?",
+      "normalized_hypothesis": "Ổ SSD NVMe dài 80 mm phải không?",
+      "wer_raw": 1.5,
+      "wer_normalized": 0.0,
+      "post_norm_latency_ms": 0.092
+    },
+    {
+      "sample_id": "STT_CS_005",
+      "reference": "Bộ nguồn Corsair 850W chuẩn ATX 3.1 có dây 16 pin không?",
+      "raw_asr_hypothesis": "Bộ nguồn co xe tám trăm năm mươi oát chuẩn a tê ích ba chấm một có dây mười sáu pin không?",
+      "normalized_hypothesis": "Bộ nguồn Corsair 850W chuẩn ATX 3.1 có dây 16 pin không?",
+      "wer_raw": 1.25,
+      "wer_normalized": 0.0,
+      "post_norm_latency_ms": 0.14
+    },
+    {
+      "sample_id": "STT_CS_006",
+      "reference": "VGA ASUS RTX 4070 SUPER dùng VRAM GDDR6X?",
+      "raw_asr_hypothesis": "Vê gờ a a sút rờ tê ích bốn không bảy mươi súp pơ dùng bê ram gê đê đê rờ sáu ích?",
+      "normalized_hypothesis": "VGA ASUS RTX 4070 SUPER dùng VRAM GDDR6 ích?",
+      "wer_raw": 2.75,
+      "wer_normalized": 0.25,
+      "post_norm_latency_ms": 0.109
+    },
+    {
+      "sample_id": "STT_CS_007",
+      "reference": "Mạch IoT ESP 32 hỗ trợ điện áp bao nhiêu vôn?",
+      "raw_asr_hypothesis": "Mạch ai o tê e ét pê ba hai hỗ trợ điện áp bao nhiêu vôn?",
+      "normalized_hypothesis": "Mạch IoT ESP 32 hỗ trợ điện áp bao nhiêu vôn?",
+      "wer_raw": 0.7273,
+      "wer_normalized": 0.0,
+      "post_norm_latency_ms": 0.095
+    },
+    {
+      "sample_id": "STT_CS_008",
+      "reference": "Nguồn SFX 750W của Seasonic dài bao nhiêu mm?",
+      "raw_asr_hypothesis": "Nguồn ét ép ích bảy trăm năm mươi oát của xi a xô níc dài bao nhiêu mi li mét?",
+      "normalized_hypothesis": "Nguồn SFX 750W của Seasonic dài bao nhiêu mm?",
+      "wer_raw": 1.6667,
+      "wer_normalized": 0.0,
+      "post_norm_latency_ms": 0.112
+    },
+    {
+      "sample_id": "STT_CS_009",
+      "reference": "Xung nhịp CPU AMD Ryzen 5700 bao nhiêu MHz?",
+      "raw_asr_hypothesis": "Xung nhịp xê pê u a mờ đê rizen năm nghìn bảy trăm bao nhiêu mê ga héc?",
+      "normalized_hypothesis": "Xung nhịp CPU AMD Ryzen 5700 bao nhiêu MHz?",
+      "wer_raw": 1.5556,
+      "wer_normalized": 0.0,
+      "post_norm_latency_ms": 0.102
+    },
+    {
+      "sample_id": "STT_CS_010",
+      "reference": "Tản nhiệt cho GPU tiêu thụ 575W cần vỏ cây dài tối thiểu mấy mm?",
+      "raw_asr_hypothesis": "Tản nhiệt cho gê pê u tiêu thụ năm trăm bảy mươi lăm oát cần vỏ cây dài tối thiểu mấy mi li mét?",
+      "normalized_hypothesis": "Tản nhiệt cho GPU tiêu thụ 575W cần vỏ cây dài tối thiểu mấy mm?",
+      "wer_raw": 0.8,
+      "wer_normalized": 0.0,
+      "post_norm_latency_ms": 0.13
+    }
+  ]
+}

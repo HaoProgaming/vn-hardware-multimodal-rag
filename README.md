@@ -26,6 +26,7 @@ vn-hardware-multimodal-rag/
 │   ├── b1_text_rag.yaml                # Baseline B1 (Text + Hybrid RAG)
 │   ├── b2_standalone_vlm.yaml          # Baseline B2 (Standalone VLM, No RAG)
 │   ├── p_proposed_system.yaml          # Hệ thống Đề xuất P (4 pha)
+│   ├── storage_paths.yaml              # Cấu hình lưu trữ tập trung trên ổ E: & cờ Preload khởi động
 │   └── ablations.yaml                  # A1 (P\VQE), A2 (P\BM25), A3 (P\Router), A4 (P\Img@Gen)
 ├── data/
 │   ├── raw_specs/                      # Kho 1.650 Spec Sheets chuẩn hóa (2025-2026)
@@ -53,6 +54,17 @@ vn-hardware-multimodal-rag/
 
 ## 2. Cài đặt & Khởi chạy Demo (Môi trường Sạch)
 
+Để chuyển sang máy Windows khác, clone repo bằng tài khoản GitHub có quyền đọc. Chạy từ thư mục bạn muốn lưu dự án. Cần Python 3.11, Java cho VnCoreNLP và driver NVIDIA nếu chạy live bằng GPU.
+
+```powershell
+git clone https://github.com/HaoProgaming/vn-hardware-multimodal-rag.git
+Set-Location vn-hardware-multimodal-rag
+powershell -ExecutionPolicy Bypass -File .\scripts\setup_local_3050.ps1 -IncludeVlmDownload
+```
+
+Script tạo môi trường Python và tải trọng số vào thư mục `storage` của bản clone. Sau khi cài, dùng `.\.venv\Scripts\python.exe` để chạy server. Chế độ kiểm thử nhanh dùng `--mode local_verify --no-preload`. Để chạy đọc ảnh thật, dùng `--mode live_engine --preload --warmup-role grounded_vlm`.
+
+
 ```powershell
 # 1. Cài đặt thư viện
 pip install -r requirements.txt
@@ -60,7 +72,10 @@ pip install -r requirements.txt
 # 2. Kiểm tra phần cứng & toàn vẹn môi trường
 python scripts/check_env.py
 
-# 3. Khởi chạy Hệ thống 2 Web (Chế độ local_verify hoặc live_engine):
+# 2.5. Tải sẵn toàn bộ tài nguyên (HuggingFace, PhoWhisper STT, VnCoreNLP, BM25/Dense) về ổ E:
+python scripts/preload_resources.py
+
+# 3. Khởi chạy Hệ thống 2 Web (Chế độ local_verify hoặc live_engine — tự động Preload & Warmup 0s chờ):
 #    - Web 1 (Chatbot Hỏi & Đáp công khai — SSE Streaming, Dark Mode, Datasheet Inspector, Xuất .md):
 #      http://127.0.0.1:8080/
 #    - Web 2 (Quản trị Kỹ thuật, Telemetry P50/P95, Xuất CSV & Biểu đồ):

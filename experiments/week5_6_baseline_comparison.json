@@ -1,0 +1,655 @@
+{
+  "seed": 42,
+  "git_commit": "63c5514",
+  "hardware_profile": "local_rtx3050_4gb",
+  "execution_mode": "local_verify",
+  "total_samples": 400,
+  "systems": {
+    "B0_text_only": {
+      "run_id": "B0_text_only",
+      "execution_mode": "local_verify",
+      "hardware_profile": "local_rtx3050_4gb",
+      "overall": {
+        "count": 400,
+        "tier1_retrieval": {
+          "recall@1": 0.0,
+          "recall@3": 0.0,
+          "recall@4": 0.0,
+          "recall@5": 0.0,
+          "recall@10": 0.0,
+          "mrr@10": 0.0,
+          "evaluated_queries": 350
+        },
+        "tier2_quality": {
+          "factual_correctness_mean_0_2": 0.0525,
+          "factual_correctness_pct": 2.62,
+          "exact_score_2_rate_pct": 0.0,
+          "partial_score_1_rate_pct": 5.25,
+          "fail_score_0_rate_pct": 94.75,
+          "faithfulness_mean": null,
+          "hallucination_rate_pct": 100.0,
+          "refusal_rate_pct": 0.0
+        },
+        "tier3_efficiency": {
+          "mean_t_retrieval_ms": 0.0,
+          "mean_t_vqe_ms": 0.0,
+          "mean_t_gen_ms": 0.02,
+          "mean_t_total_ms": 0.03,
+          "p95_t_total_ms": 0.04,
+          "mean_tokens_per_sec": 2312583.02,
+          "peak_vram_gb": 0.0
+        },
+        "error_taxonomy_counts": {
+          "ERR_SYNTHESIS_REASONING": 200,
+          "ERR_VISION_OCR": 200
+        }
+      },
+      "by_scenario": {
+        "T1": {
+          "count": 150,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 150
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.0,
+            "factual_correctness_pct": 0.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 0.0,
+            "fail_score_0_rate_pct": 100.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 100.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.02,
+            "mean_t_total_ms": 0.03,
+            "p95_t_total_ms": 0.04,
+            "mean_tokens_per_sec": 2201650.22,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_SYNTHESIS_REASONING": 150
+          }
+        },
+        "T2": {
+          "count": 150,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 150
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.14,
+            "factual_correctness_pct": 7.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 14.0,
+            "fail_score_0_rate_pct": 86.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 100.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.02,
+            "mean_t_total_ms": 0.03,
+            "p95_t_total_ms": 0.03,
+            "mean_tokens_per_sec": 2744805.81,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_VISION_OCR": 150
+          }
+        },
+        "T3": {
+          "count": 100,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 50
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.0,
+            "factual_correctness_pct": 0.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 0.0,
+            "fail_score_0_rate_pct": 100.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 100.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.03,
+            "mean_t_total_ms": 0.03,
+            "p95_t_total_ms": 0.04,
+            "mean_tokens_per_sec": 1830648.05,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_SYNTHESIS_REASONING": 50,
+            "ERR_VISION_OCR": 50
+          }
+        },
+        "T3a": {
+          "count": 50,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 0
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.0,
+            "factual_correctness_pct": 0.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 0.0,
+            "fail_score_0_rate_pct": 100.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 100.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.02,
+            "mean_t_total_ms": 0.02,
+            "p95_t_total_ms": 0.04,
+            "mean_tokens_per_sec": 2365522.69,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_SYNTHESIS_REASONING": 50
+          }
+        },
+        "T3b": {
+          "count": 50,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 50
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.0,
+            "factual_correctness_pct": 0.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 0.0,
+            "fail_score_0_rate_pct": 100.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 100.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.04,
+            "mean_t_total_ms": 0.04,
+            "p95_t_total_ms": 0.04,
+            "mean_tokens_per_sec": 1295773.41,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_VISION_OCR": 50
+          }
+        }
+      }
+    },
+    "B1_text_rag": {
+      "run_id": "B1_text_rag",
+      "execution_mode": "local_verify",
+      "hardware_profile": "local_rtx3050_4gb",
+      "overall": {
+        "count": 400,
+        "tier1_retrieval": {
+          "recall@1": 0.3743,
+          "recall@3": 0.4143,
+          "recall@4": 0.4214,
+          "recall@5": 0.4214,
+          "recall@10": 0.4214,
+          "mrr@10": 0.4343,
+          "evaluated_queries": 350
+        },
+        "tier2_quality": {
+          "factual_correctness_mean_0_2": 0.95,
+          "factual_correctness_pct": 47.5,
+          "exact_score_2_rate_pct": 39.75,
+          "partial_score_1_rate_pct": 15.5,
+          "fail_score_0_rate_pct": 44.75,
+          "faithfulness_mean": 1.0,
+          "hallucination_rate_pct": 18.75,
+          "refusal_rate_pct": 42.0
+        },
+        "tier3_efficiency": {
+          "mean_t_retrieval_ms": 8.24,
+          "mean_t_vqe_ms": 0.0,
+          "mean_t_gen_ms": 0.04,
+          "mean_t_total_ms": 8.31,
+          "p95_t_total_ms": 9.63,
+          "mean_tokens_per_sec": 2644811.93,
+          "peak_vram_gb": 0.0
+        },
+        "error_taxonomy_counts": {
+          "OK": 159,
+          "ERR_SYNTHESIS_REASONING": 36,
+          "ERR_RETRIEVAL_MISMATCH": 179,
+          "ERR_VISION_OCR": 26
+        }
+      },
+      "by_scenario": {
+        "T1": {
+          "count": 150,
+          "tier1_retrieval": {
+            "recall@1": 0.8667,
+            "recall@3": 0.9533,
+            "recall@4": 0.9567,
+            "recall@5": 0.9567,
+            "recall@10": 0.9567,
+            "mrr@10": 1.0,
+            "evaluated_queries": 150
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 1.66,
+            "factual_correctness_pct": 83.0,
+            "exact_score_2_rate_pct": 76.0,
+            "partial_score_1_rate_pct": 14.0,
+            "fail_score_0_rate_pct": 10.0,
+            "faithfulness_mean": 1.0,
+            "hallucination_rate_pct": 10.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 10.13,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.03,
+            "mean_t_total_ms": 10.19,
+            "p95_t_total_ms": 10.8,
+            "mean_tokens_per_sec": 4263953.5,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "OK": 114,
+            "ERR_SYNTHESIS_REASONING": 36
+          }
+        },
+        "T2": {
+          "count": 150,
+          "tier1_retrieval": {
+            "recall@1": 0.0067,
+            "recall@3": 0.0133,
+            "recall@4": 0.0267,
+            "recall@5": 0.0267,
+            "recall@10": 0.0267,
+            "mrr@10": 0.0133,
+            "evaluated_queries": 150
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.1267,
+            "factual_correctness_pct": 6.33,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 12.67,
+            "fail_score_0_rate_pct": 87.33,
+            "faithfulness_mean": 1.0,
+            "hallucination_rate_pct": 18.0,
+            "refusal_rate_pct": 82.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 6.77,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.04,
+            "mean_t_total_ms": 6.84,
+            "p95_t_total_ms": 7.89,
+            "mean_tokens_per_sec": 1089628.24,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_RETRIEVAL_MISMATCH": 146,
+            "ERR_VISION_OCR": 4
+          }
+        },
+        "T3": {
+          "count": 100,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 50
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 1.12,
+            "factual_correctness_pct": 56.0,
+            "exact_score_2_rate_pct": 45.0,
+            "partial_score_1_rate_pct": 22.0,
+            "fail_score_0_rate_pct": 33.0,
+            "faithfulness_mean": 1.0,
+            "hallucination_rate_pct": 33.0,
+            "refusal_rate_pct": 45.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 7.62,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.04,
+            "mean_t_total_ms": 7.68,
+            "p95_t_total_ms": 8.72,
+            "mean_tokens_per_sec": 2548875.1,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "OK": 45,
+            "ERR_RETRIEVAL_MISMATCH": 33,
+            "ERR_VISION_OCR": 22
+          }
+        },
+        "T3a": {
+          "count": 50,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 0
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 1.8,
+            "factual_correctness_pct": 90.0,
+            "exact_score_2_rate_pct": 90.0,
+            "partial_score_1_rate_pct": 0.0,
+            "fail_score_0_rate_pct": 10.0,
+            "faithfulness_mean": 1.0,
+            "hallucination_rate_pct": 10.0,
+            "refusal_rate_pct": 90.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 7.05,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.04,
+            "mean_t_total_ms": 7.12,
+            "p95_t_total_ms": 7.73,
+            "mean_tokens_per_sec": 818371.96,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "OK": 45,
+            "ERR_RETRIEVAL_MISMATCH": 5
+          }
+        },
+        "T3b": {
+          "count": 50,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 50
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.44,
+            "factual_correctness_pct": 22.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 44.0,
+            "fail_score_0_rate_pct": 56.0,
+            "faithfulness_mean": 1.0,
+            "hallucination_rate_pct": 56.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 8.19,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.03,
+            "mean_t_total_ms": 8.25,
+            "p95_t_total_ms": 8.77,
+            "mean_tokens_per_sec": 4279378.24,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_RETRIEVAL_MISMATCH": 28,
+            "ERR_VISION_OCR": 22
+          }
+        }
+      }
+    },
+    "B2_standalone_vlm": {
+      "run_id": "B2_standalone_vlm",
+      "execution_mode": "local_verify",
+      "hardware_profile": "local_rtx3050_4gb",
+      "overall": {
+        "count": 400,
+        "tier1_retrieval": {
+          "recall@1": 0.0,
+          "recall@3": 0.0,
+          "recall@4": 0.0,
+          "recall@5": 0.0,
+          "recall@10": 0.0,
+          "mrr@10": 0.0,
+          "evaluated_queries": 350
+        },
+        "tier2_quality": {
+          "factual_correctness_mean_0_2": 0.26,
+          "factual_correctness_pct": 13.0,
+          "exact_score_2_rate_pct": 0.0,
+          "partial_score_1_rate_pct": 26.0,
+          "fail_score_0_rate_pct": 74.0,
+          "faithfulness_mean": null,
+          "hallucination_rate_pct": 90.5,
+          "refusal_rate_pct": 0.0
+        },
+        "tier3_efficiency": {
+          "mean_t_retrieval_ms": 0.0,
+          "mean_t_vqe_ms": 17.53,
+          "mean_t_gen_ms": 0.15,
+          "mean_t_total_ms": 17.7,
+          "p95_t_total_ms": 37.76,
+          "mean_tokens_per_sec": 2279175.47,
+          "peak_vram_gb": 0.0
+        },
+        "error_taxonomy_counts": {
+          "ERR_SYNTHESIS_REASONING": 396,
+          "ERR_VISION_OCR": 4
+        }
+      },
+      "by_scenario": {
+        "T1": {
+          "count": 150,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 150
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.0,
+            "factual_correctness_pct": 0.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 0.0,
+            "fail_score_0_rate_pct": 100.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 100.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.01,
+            "mean_t_total_ms": 0.02,
+            "p95_t_total_ms": 0.02,
+            "mean_tokens_per_sec": 4314984.92,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_SYNTHESIS_REASONING": 150
+          }
+        },
+        "T2": {
+          "count": 150,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 150
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.44,
+            "factual_correctness_pct": 22.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 44.0,
+            "fail_score_0_rate_pct": 56.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 100.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 35.68,
+            "mean_t_gen_ms": 0.28,
+            "mean_t_total_ms": 35.99,
+            "p95_t_total_ms": 41.08,
+            "mean_tokens_per_sec": 341084.57,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_SYNTHESIS_REASONING": 146,
+            "ERR_VISION_OCR": 4
+          }
+        },
+        "T3": {
+          "count": 100,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 50
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.38,
+            "factual_correctness_pct": 19.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 38.0,
+            "fail_score_0_rate_pct": 62.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 62.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 16.6,
+            "mean_t_gen_ms": 0.16,
+            "mean_t_total_ms": 16.78,
+            "p95_t_total_ms": 36.87,
+            "mean_tokens_per_sec": 2132597.63,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_SYNTHESIS_REASONING": 100
+          }
+        },
+        "T3a": {
+          "count": 50,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 0
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.0,
+            "factual_correctness_pct": 0.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 0.0,
+            "fail_score_0_rate_pct": 100.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 100.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 0.0,
+            "mean_t_gen_ms": 0.01,
+            "mean_t_total_ms": 0.02,
+            "p95_t_total_ms": 0.02,
+            "mean_tokens_per_sec": 3935060.05,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_SYNTHESIS_REASONING": 50
+          }
+        },
+        "T3b": {
+          "count": 50,
+          "tier1_retrieval": {
+            "recall@1": 0.0,
+            "recall@3": 0.0,
+            "recall@4": 0.0,
+            "recall@5": 0.0,
+            "recall@10": 0.0,
+            "mrr@10": 0.0,
+            "evaluated_queries": 50
+          },
+          "tier2_quality": {
+            "factual_correctness_mean_0_2": 0.76,
+            "factual_correctness_pct": 38.0,
+            "exact_score_2_rate_pct": 0.0,
+            "partial_score_1_rate_pct": 76.0,
+            "fail_score_0_rate_pct": 24.0,
+            "faithfulness_mean": null,
+            "hallucination_rate_pct": 24.0,
+            "refusal_rate_pct": 0.0
+          },
+          "tier3_efficiency": {
+            "mean_t_retrieval_ms": 0.0,
+            "mean_t_vqe_ms": 33.2,
+            "mean_t_gen_ms": 0.31,
+            "mean_t_total_ms": 33.53,
+            "p95_t_total_ms": 38.12,
+            "mean_tokens_per_sec": 330135.22,
+            "peak_vram_gb": 0.0
+          },
+          "error_taxonomy_counts": {
+            "ERR_SYNTHESIS_REASONING": 50
+          }
+        }
+      }
+    }
+  }
+}

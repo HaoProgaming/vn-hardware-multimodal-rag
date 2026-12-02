@@ -1,0 +1,66 @@
+{
+  "B0_text_only": {
+    "mean_rouge_l": 0.0642,
+    "by_scenario": {
+      "T1": 0.0458,
+      "T2": 0.0698,
+      "T3": 0.0834
+    }
+  },
+  "B1_text_rag": {
+    "mean_rouge_l": 0.2199,
+    "by_scenario": {
+      "T1": 0.3006,
+      "T2": 0.0396,
+      "T3": 0.3693
+    }
+  },
+  "B2_standalone_vlm": {
+    "mean_rouge_l": 0.0712,
+    "by_scenario": {
+      "T1": 0.0458,
+      "T2": 0.0821,
+      "T3": 0.0929
+    }
+  },
+  "P_proposed_system": {
+    "mean_rouge_l": 0.2686,
+    "by_scenario": {
+      "T1": 0.2556,
+      "T2": 0.1968,
+      "T3": 0.3957
+    }
+  },
+  "A1_P_minus_VQE": {
+    "mean_rouge_l": 0.2001,
+    "by_scenario": {
+      "T1": 0.2556,
+      "T2": 0.0323,
+      "T3": 0.3684
+    }
+  },
+  "A2_P_minus_BM25": {
+    "mean_rouge_l": 0.2668,
+    "by_scenario": {
+      "T1": 0.2546,
+      "T2": 0.2,
+      "T3": 0.3856
+    }
+  },
+  "A3_P_minus_Router": {
+    "mean_rouge_l": 0.2686,
+    "by_scenario": {
+      "T1": 0.2556,
+      "T2": 0.1968,
+      "T3": 0.3957
+    }
+  },
+  "A4_P_minus_ImageAtGen": {
+    "mean_rouge_l": 0.2434,
+    "by_scenario": {
+      "T1": 0.2556,
+      "T2": 0.1542,
+      "T3": 0.359
+    }
+  }
+}

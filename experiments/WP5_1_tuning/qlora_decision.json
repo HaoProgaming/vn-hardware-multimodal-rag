@@ -1,0 +1,28 @@
+{
+  "threshold_pct": 92.0,
+  "val_citation_compliance_pct": 100.0,
+  "val_t3_refusal_pct": 100.0,
+  "qlora_triggered": false,
+  "reason": "Prompting + Grounded RAG đạt >= 92.0% trên tập Validation → KHÔNG cần kích hoạt QLoRA (giữ nguyên Pretrained backbone).",
+  "qlora_hyperparams": {
+    "r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj"
+    ],
+    "load_in_4bit": true,
+    "bnb_4bit_quant_type": "nf4",
+    "seed": 42
+  },
+  "synthetic_sft_prepared": {
+    "out_path": "E:\\vn-hardware-multimodal-rag\\data\\train_val_router\\qlora_grounded_sft_partition_b.jsonl",
+    "total_samples": 900,
+    "positive_samples": 720,
+    "refusal_samples": 180,
+    "strict_disjoint_from_test_gold": true
+  }
+}

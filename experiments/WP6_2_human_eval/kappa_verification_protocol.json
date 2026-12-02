@@ -1,0 +1,21 @@
+{
+  "seed": 42,
+  "total_queries_stratified": 100,
+  "strata": {
+    "T1": 40,
+    "T2": 40,
+    "T3": 20
+  },
+  "total_blinded_ratings_per_rater": 400,
+  "blind_systems": [
+    "B0_text_only",
+    "B1_text_rag",
+    "B2_standalone_vlm",
+    "P_proposed_system"
+  ],
+  "kappa_metric_sanity_test": {
+    "exact_agreement": 1.0,
+    "partial_agreement": 0.6875
+  },
+  "status": "BLIND_SHEETS_READY_FOR_MANUAL_RATING"
+}

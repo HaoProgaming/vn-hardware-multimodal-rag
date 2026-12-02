@@ -1600,7 +1600,7 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
 
 
 _GREETING_RE = re.compile(
-    r"^(?:xin\s+chao|chao\s+(?:ban|ad|em|anh|tro\s+ly|chatbot)|hello|hi|hey|ban\s+(?:lam|ho\s+tro|tu\s+van)\s+duoc\s+gi|ban\s+la\s+ai|giup\s+(?:minh|toi)\s+voi)[!?.~\s]*$",
+    r"^(?:xin\s+chao|chao\s+(?:ban|ad|em|anh|ong|ba|tro\s+ly|chatbot)(?:\s+(?:nha|nhe|a))?|hello|hi|hey|ban\s+(?:lam|ho\s+tro|tu\s+van)\s+duoc\s+gi|ban\s+la\s+ai|giup\s+(?:minh|toi)\s+voi)[!?.~\s]*$",
     re.IGNORECASE,
 )
 
@@ -1663,3 +1663,136 @@ class ExpertPlaybookEngine:
             if cand_score >= 4.8 and cand_entry.entry_id != results[0][0].entry_id:
                 results.append((cand_entry, cand_score))
         return results
+
+
+def beginner_hardware_answer(query: str, previous_topic: str = "") -> tuple[str, str] | None:
+    """Resolve basic definitions and first-response troubleshooting before open QA."""
+    text = fold_vi(query)
+    if re.search(r"\b(?:mui khet|khoi|tia lua)\b", text) and (
+        previous_topic == "troubleshooting" or re.search(r"\b(?:may|pc|laptop|nguon|o cam)\b", text)
+    ):
+        return "troubleshooting", (
+            "Ngừng sử dụng máy ngay. Nếu làm được an toàn, hãy ngắt điện từ ổ cắm hoặc cầu dao. "
+            "Nếu thấy lửa, khói nhiều hoặc ổ cắm nóng, đừng chạm vào thiết bị. Rời khỏi khu vực và gọi cứu hỏa nếu có cháy. "
+            "Đừng bật máy lại hoặc mở bộ nguồn. Nhờ kỹ thuật viên kiểm tra trước khi dùng tiếp."
+        )
+    if re.search(r"\b(?:man(?: hinh)? den|mat hinh|khong len hinh)\b", text) and re.search(
+        r"\b(?:quat van quay|dang choi|dang dung)\b", text
+    ):
+        return "troubleshooting", (
+            "Quạt vẫn quay thì hãy kiểm tra tín hiệu màn hình trước. Xem màn hình có điện và đã chọn đúng cổng HDMI hoặc DisplayPort chưa. "
+            "Tắt máy và màn hình rồi cắm lại hai đầu dây hình. Nếu vẫn đen, thử dây hoặc màn hình khác nếu có. "
+            "Màn hình có báo «No signal» không? Bạn còn nghe tiếng game không?"
+        )
+    if re.search(r"\b(?:day man hinh|day hinh|day hdmi|day displayport)\b", text) and re.search(
+        r"\b(?:long|cam lai|rut cam)\b", text
+    ):
+        return "troubleshooting", (
+            "Có. Tắt máy và màn hình rồi cắm lại chắc hai đầu dây HDMI hoặc DisplayPort. "
+            "Bật lại và chọn đúng cổng tín hiệu. Nếu vẫn báo «No signal», thử một dây hoặc cổng khác trước khi thay linh kiện."
+        )
+    if re.search(r"\b(?:sda|scl)\b", text) and re.search(r"\b(?:la gi|giai thich|de hieu)\b", text):
+        return "iot_display", (
+            "SDA là dây chuyển dữ liệu. SCL là dây nhịp đồng hồ, giúp hai thiết bị biết lúc nào cần đọc dữ liệu. "
+            "Trong kết nối I²C, hãy nối SDA với SDA, SCL với SCL và kiểm tra sơ đồ chân của bo mạch."
+        )
+    lcd_module = bool(re.search(r"\blcd[- ]?2004\b", text))
+    if (lcd_module or previous_topic == "iot_display") and re.search(
+        r"\b(?:thay man hinh|hoc word|dung word|chay word)\b", text
+    ):
+        return "iot_display", (
+            "Không. LCD 2004 là màn hình ký tự để hiển thị chữ và số ngắn từ Arduino. "
+            "Nó không nhận hình ảnh qua HDMI hoặc DisplayPort và không thể làm màn hình để dùng Word."
+        )
+    if lcd_module and re.search(r"\b(?:la gi|de lam gi|dung de|hien thi gi)\b", text):
+        return "iot_display", (
+            "LCD 2004 I²C là màn hình nhỏ có 4 dòng, mỗi dòng 20 ký tự. "
+            "Bạn có thể dùng Arduino để hiển thị nhiệt độ, giờ hoặc trạng thái thiết bị. I²C dùng hai dây tín hiệu SDA và SCL."
+        )
+    if (previous_topic == "laptop" or "laptop" in text) and re.search(
+        r"\b(?:card(?: man hinh| do hoa)? roi|gpu roi)\b", text
+    ) and re.search(r"\b(?:co can|can mua|nen mua|co phai)\b", text) and not re.search(
+        r"\b(?:render|do hoa nang|choi game aaa|hoc ai)\b", text
+    ):
+        return "laptop", (
+            "Với Word, học online và duyệt web, bạn không cần mua card đồ họa rời. "
+            "Đồ họa tích hợp đủ cho các nhu cầu đó. Ưu tiên máy nhẹ, pin phù hợp, bàn phím dễ gõ và màn hình dễ đọc."
+        )
+    if re.search(r"\blaptop\b", text) and re.search(r"\b(?:nhe|di hoc|word|excel|khong choi game)\b", text) or (
+        re.search(r"\b(?:mang may|mang theo|mang di)\b", text)
+        and re.search(r"\b(?:word|excel|di hoc|moi ngay)\b", text)
+    ):
+        return "laptop", (
+            "Bạn nên tìm laptop văn phòng 13–14 inch có đồ họa tích hợp. "
+            "Kiểm tra trọng lượng cả máy lẫn sạc, bàn phím và thời lượng pin thực tế. "
+            "RAM 8 GB có thể đủ cho Word cơ bản. Nếu hay mở nhiều tab, ưu tiên 16 GB cùng SSD."
+        )
+    if re.search(r"\bddr[345]\b", text) and re.search(r"\b(?:kiem tra|biet may dung|xem may dung)\b", text):
+        return "ram_upgrade", (
+            "Trên Windows, nhấn Win + R, nhập msinfo32 rồi xem System Model (mẫu máy) hoặc BaseBoard Product (mã bo mạch chủ). "
+            "Tra đúng mã trên trang của hãng để biết máy dùng DDR4 hay DDR5. "
+            "Task Manager → Performance → Memory giúp xem dung lượng và số khe đang dùng nhưng có thể không hiện loại DDR."
+        )
+    if re.search(r"\bram\b", text) and re.search(r"\b(?:nhieu tab|mo tab|tab trinh duyet)\b", text) and re.search(
+        r"\b(?:nang|giat|cham|lag)\b", text
+    ):
+        return "ram_upgrade", (
+            "Mở Task Manager → Performance → Memory trong lúc máy chậm. "
+            "Nếu RAM thường gần đầy, ưu tiên nâng RAM trước khi đổi CPU hay card đồ họa. "
+            "Với máy đang có 8 GB, 16 GB là mức có thể cân nhắc. "
+            "Kiểm tra loại RAM và xem còn khe trống trước khi mua."
+        )
+    if previous_topic == "ram_upgrade" and re.search(r"\b(?:them|mua)\b.*\bthanh\b", text):
+        return "ram_upgrade", (
+            "Được nếu máy đang có một thanh 8 GB, còn khe trống và thanh mới đúng loại RAM được máy hỗ trợ. "
+            "Khi đó 8 GB + 8 GB thành 16 GB. Nếu máy đang có hai thanh 4 GB và hết khe, cần thay bằng bộ 2 × 8 GB."
+        )
+    if re.search(r"\b(?:ssd|hdd|o dia|o cung)\b", text) and re.search(
+        r"\b(?:tat may|mat dien)\b", text
+    ) and re.search(r"\b(?:mat|con)\b", text):
+        return "storage", (
+            "Ảnh đã lưu xong trên SSD vẫn còn khi bạn tắt máy bình thường. "
+            "Nếu mất điện lúc đang chép ảnh hoặc chưa lưu chỉnh sửa, phần dữ liệu đang ghi có thể chưa được lưu."
+        )
+    if re.search(r"\b\d+\s*(?:gb|tb)\b", text) and re.search(
+        r"\b(?:hien it hon|hien thap hon|hien thieu|thieu dung luong)\b", text
+    ):
+        return "storage", (
+            "Hiện ít hơn dung lượng ghi trên hộp thường là bình thường. Hãng dùng đơn vị thập phân, "
+            "còn Windows thường hiển thị theo đơn vị nhị phân. Ví dụ 500 GB tương đương khoảng 466 GiB. "
+            "Phân vùng khôi phục cũng có thể chiếm một phần. Mở Disk Management để kiểm tra tổng dung lượng và các phân vùng."
+        )
+    if all(re.search(pattern, text) for pattern in (
+        r"\bssd\b", r"\b(?:hdd|o cung)\b", r"\b(?:windows|khoi dong|bat may)\b", r"\bnhanh\b",
+    )):
+        return "storage", (
+            "Có. Nếu Windows được cài trên SSD, máy thường khởi động nhanh hơn vì SSD đọc các tệp nhỏ với độ trễ thấp hơn HDD. "
+            "Khi Windows vẫn nằm trên HDD, chỉ gắn thêm SSD thường không làm máy khởi động nhanh hơn."
+        )
+    if re.search(r"\b(?:tat phup|tat dot ngot|sup nguon|sap nguon)\b", text) and re.search(
+        r"\b(?:dau tien|lam gi|khong biet|nen lam|moi mua)\b", text
+    ):
+        return "troubleshooting", (
+            "Nếu có khói, mùi khét hoặc tia lửa, ngắt điện nếu làm được an toàn và đừng bật lại. "
+            "Nếu không có các dấu hiệu đó, kiểm tra dây nguồn bên ngoài và ổ cắm trước. "
+            "Máy tắt hẳn, tự khởi động lại hay chỉ mất hình? Sự cố chỉ xảy ra khi chơi game hay cả khi dùng bình thường?"
+        )
+    if re.search(r"\b(?:bo nguon|psu) (?:la gi|dung de lam gi)\b", text) or re.search(
+        r"\b(?:xem|doc|tim) (?:so )?(?:w|cong suat) (?:o dau|the nao|nhu the nao)\b", text
+    ):
+        return "psu", (
+            "Bộ nguồn biến điện từ ổ cắm thành điện để các linh kiện trong máy sử dụng. "
+            "Số W là công suất ghi trên tem bộ nguồn, thường có dạng 450 W hoặc 650 W. "
+            "Tắt máy, rút điện rồi kiểm tra tem nếu nhìn thấy được, hoặc xem hóa đơn hay tra mã bộ nguồn. "
+            "Đừng tháo vỏ của chính bộ nguồn."
+        )
+    if re.search(r"\bram\b", text) and (
+        re.search(r"\bram (?:la gi|dung de lam gi|de lam gi)\b", text)
+        or (re.search(r"\b(?:o cung|ssd|hdd|o luu tru)\b", text) and "khac" in text)
+    ) and not re.search(r"\bddr[345]\b", text):
+        return "memory", (
+            "RAM giữ dữ liệu đang dùng, ví dụ tài liệu Word bạn đang mở. Dữ liệu trong RAM mất khi tắt máy. "
+            "Ổ lưu trữ, như SSD hoặc HDD, giữ tệp và chương trình ngay cả khi máy đã tắt. "
+            "Bạn có thể hình dung RAM là mặt bàn đang làm việc, còn ổ lưu trữ là tủ đựng tài liệu."
+        )
+    return None

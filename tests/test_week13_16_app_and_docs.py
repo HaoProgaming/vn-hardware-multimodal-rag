@@ -6,6 +6,7 @@ import json
 import sys
 import threading
 import unittest
+import time
 from pathlib import Path
 from urllib import error, request
 
@@ -269,6 +270,188 @@ class TestDualWebHttpSmoke(unittest.TestCase):
             service.close()
 
 
+class TestBeginnerChatRegression(unittest.TestCase):
+    def setUp(self) -> None:
+        self.service = MultimodalAssistantService(
+            mode="local_verify", telemetry_path=None, enable_web_search=False,
+        )
+        self.addCleanup(self.service.close)
+
+    def ask(self, query: str, session: str = "beginner") -> str:
+        return self.service.public_chat(query_text=query, session_id=session)["answer"]
+
+    def test_monitor_budget_retains_workload_and_ownership(self) -> None:
+        first = self.ask("Mình có 10 triệu, muốn mua máy để chơi Valorant với học Word. Mình chưa có gì.")
+        self.assertIn("mua mới", first)
+        self.assertNotIn("đã có sẵn linh kiện nào", first)
+        monitor = self.ask("10 triệu đó tính luôn màn hình được không? Mình chưa có màn hình.")
+        self.assertIn("cả thùng máy và màn hình", monitor)
+        lowered = self.ask("Nếu chỉ còn 8 triệu thì nên bớt cái gì?")
+        for expected in ("8.000.000", "Valorant", "Word", "màn hình", "mua mới", "đồ họa tích hợp"):
+            self.assertIn(expected, lowered)
+        self.assertNotIn("LCD 2004", monitor + lowered)
+        self.assertNotIn("tặng kèm", monitor + lowered)
+        quote = self.ask("Màn hình giá 1,5 triệu")
+        self.assertIn("6.500.000", quote)
+        self.assertNotIn("Valorant", self.ask("RAM khác ổ cứng thế nào?", "new-session"))
+
+    def test_definition_coreference_and_troubleshooting(self) -> None:
+        intro = self.ask("Mình thấy RTX 4070 SUPER trên mạng. Nó là cái gì vậy?")
+        self.assertIn("dòng card đồ họa", intro)
+        self.assertNotIn("ASUS", intro)
+        answer = self.ask("Con đó nhà mình có bộ nguồn 450W, cắm vào dùng luôn được không?")
+        self.assertIn("650W", answer)
+        self.assertIn("CHƯA ĐẠT KHUYẾN NGHỊ", answer)
+        self.assertIn("tem bộ nguồn", self.ask("Mình xem số W ở đâu?"))
+        self.assertIn("tắt máy", self.ask("RAM khác ổ cứng thế nào?"))
+        failure = self.ask("Máy đang chơi thì tắt phụp. Giờ làm gì đầu tiên?")
+        self.assertIn("ổ cắm", failure)
+        self.assertIn("chỉ mất hình", failure)
+        self.assertNotIn("BIOS", failure)
+        self.assertIn("phần cứng máy tính", self.ask("Mai trời có mưa không?"))
+
+    def test_open_qa_drops_unverified_retail_offer(self) -> None:
+        generated: list[str] = []
+
+        def model(_system: str, prompt: str, _max_tokens: int) -> str:
+            generated.append(prompt)
+            return "Màn hình được tặng kèm miễn phí."
+
+        result = self.service.advisor.try_handle(
+            "Màn hình máy tính có cần chân đế cao để dễ vệ sinh không?",
+            mode="live_engine", llm_callable=model,
+        )
+        self.assertTrue(generated)
+        self.assertIsNotNone(result)
+        self.assertNotIn("tặng kèm", result["answer"])
+        self.assertEqual(result["generation_fallback"], "no_accepted_grounded_answer")
+
+    def test_open_live_qa_success_rejection_and_engine_error(self) -> None:
+        advisor = self.service.advisor
+        query = "Mặt bàn nhỏ đặt màn hình máy tính sao cho tiện?"
+
+        def unavailable(*_args: object) -> str:
+            raise RuntimeError("model temporarily unavailable")
+
+        cases = (
+            ("accepted", lambda *_: "Đặt màn hình ở giữa bàn, trước mặt bạn.", None),
+            ("rejected", lambda *_: "Màn hình được tặng kèm miễn phí.", "no_accepted_grounded_answer"),
+            ("empty", lambda *_: "", "no_accepted_grounded_answer"),
+            ("error", unavailable, "no_accepted_grounded_answer"),
+        )
+        for session, model, fallback in cases:
+            with self.subTest(session=session):
+                result = advisor._handle_contextual_text_fallback(
+                    query, session, advisor.memory.get_state(session), "live_engine", model, time.perf_counter(),
+                )
+                self.assertTrue(result["answer"])
+                self.assertNotIn("tặng kèm", result["answer"])
+                self.assertEqual(result.get("generation_fallback"), fallback)
+                if fallback is None:
+                    self.assertIn("ở giữa bàn", result["answer"])
+
+    def test_beginner_sequences_keep_explicit_context(self) -> None:
+        sequences = (
+            ("buy", (
+                ("Tui có 12 củ, muốn sắm máy cho em học Excel với chơi Liên Minh. Nhà chưa có máy nào.", ("Liên Minh", "mua mới")),
+                ("Tính luôn màn hình nha, vẫn 12 củ.", ("Liên Minh", "Excel", "12.000.000")),
+                ("Màn hình giá 1,8 triệu, còn bao nhiêu cho cái thùng?", ("10.200.000", "1.800.000")),
+            )),
+            ("laptop", (
+                ("Em cần mang máy đi học mỗi ngày và chạy Word. Nên mua loại máy gì?", ("laptop văn phòng", "trọng lượng")),
+                ("Có cần mua thêm card màn hình rời không?", ("không cần mua card", "Đồ họa tích hợp")),
+            )),
+            ("ram", (
+                ("RAM để làm gì vậy?", ("giữ dữ liệu đang dùng",)),
+                ("Máy có RAM 8GB, mở nhiều tab bị giật. Nâng gì trước?", ("16 GB", "khe trống")),
+                ("Vậy mua thêm một thanh 8GB là được hả?", ("8 GB + 8 GB", "hai thanh 4 GB")),
+                ("Làm sao kiểm tra máy dùng DDR4 hay DDR5?", ("msinfo32", "Task Manager")),
+            )),
+            ("storage", (
+                ("Tắt máy thì ảnh lưu trong SSD có mất không?", ("vẫn còn",)),
+                ("Ổ 500 GB mà Windows hiện ít hơn, có bị hư không?", ("466 GiB",)),
+                ("SSD có giúp mở Windows nhanh hơn HDD không?", ("Windows được cài trên SSD",)),
+            )),
+            ("troubleshooting", (
+                ("Máy đang chơi thì màn đen thui mà quạt vẫn quay, làm gì trước?", ("tín hiệu màn hình", "No signal")),
+                ("Dây HDMI hơi lỏng, em có nên rút cắm lại không?", ("Tắt máy và màn hình",)),
+                ("Nếu có mùi khét thì sao?", ("ngắt điện", "Đừng bật máy lại")),
+            )),
+            ("case", (
+                ("Case ghi chứa card tối đa 320mm, card dài 340mm. Lắp được không?", ("Không lắp vừa", "20 mm")),
+                ("Nếu bỏ quạt trước thì có chắc lắp vừa không?", ("Chưa thể chắc chắn",)),
+                ("Card dài 300mm thì còn dư bao nhiêu?", ("dư 20 mm",)),
+            )),
+            ("iot", (
+                ("Module LCD 2004 I2C cho Arduino dùng để làm gì?", ("4 dòng", "20 ký tự")),
+                ("Cái màn hình đó dùng thay màn hình máy tính để học Word được không?", ("Không.", "HDMI")),
+                ("Thế SDA và SCL là gì, nói dễ hiểu thôi.", ("chuyển dữ liệu", "nhịp đồng hồ")),
+            )),
+            ("scope", (
+                ("RTX 4060 cần nguồn tầm bao nhiêu?", ("RTX 4060",)),
+                ("Cảm ơn. Ngày mai ở Sài Gòn có mưa không?", ("dự báo thời tiết",)),
+                ("Mua RTX 4060 có chắc được tặng màn hình không?", ("chưa xác minh", "RTX 4060")),
+                ("Shop nào đang còn hàng hôm nay?", ("chưa xác minh", "cửa hàng")),
+            )),
+        )
+        for session, turns in sequences:
+            for query, required in turns:
+                with self.subTest(session=session, query=query):
+                    answer = self.ask(query, session)
+                    for literal in required:
+                        self.assertIn(literal, answer)
+
+    def test_colloquial_gpu_choice_preserves_build_and_budget(self) -> None:
+        session = "build-4060"
+        self.assertIn("Chào", self.ask("chào ông nha", session))
+        self.ask("tui muốn build pc", session)
+        first = self.ask("ông build cho tui máy 15tr ik", session)
+        self.assertIn("15.000.000", first)
+        changed = self.ask("tui muốn 4060 cho mới", session)
+        self.assertIn("RTX 4060", changed)
+        self.assertIn("vượt ngân sách 15.000.000", changed)
+        self.assertNotIn("chủ đề mở rộng", changed)
+        state = self.service.advisor.memory.get_state(session)
+        self.assertEqual(state.active_build["budget_vnd"], 15_000_000)
+        self.assertEqual(state.active_build["parts"]["GPU"].gpu_series, "RTX 4060")
+        confirmed = self.ask("build cho tui ik", session)
+        self.assertIn("RTX 4060", confirmed)
+        self.assertNotIn("RTX 3050", confirmed)
+        self.assertIn("15.000.000", confirmed)
+        self.assertIn("RTX 4060", self.ask("4060 giá bao nhiêu", session))
+        self.assertEqual(state.active_build["parts"]["GPU"].gpu_series, "RTX 4060")
+        self.ask("muốn dùng RTX 4070 SUPER với nguồn 450W có ổn không?", session)
+        self.assertEqual(state.active_build["parts"]["GPU"].gpu_series, "RTX 4060")
+        missing = self.ask("tui muốn dùng RTX 9999", session)
+        self.assertIn("RTX 9999", missing)
+        self.assertEqual(state.active_build["parts"]["GPU"].gpu_series, "RTX 4060")
+        changed_again = self.ask("mình muốn dùng RX 6600", session)
+        self.assertIn("RX 6600", changed_again)
+        self.assertEqual(state.active_build["parts"]["GPU"].gpu_series, "RX 6600")
+        fresh = self.ask("tui muốn 4060 cho mới", "fresh-4060")
+        self.assertIn("mẫu RTX 4060", fresh)
+        self.assertNotIn("chủ đề mở rộng", fresh)
+
+    def test_peripheral_catalog_and_sourced_prices(self) -> None:
+        for category in ("Monitor", "Keyboard", "Mouse", "Headset"):
+            items = self.service.search_catalog(category=category)
+            self.assertTrue(items)
+            self.assertTrue(all(item["price_source"]["url"].startswith("https://") for item in items))
+        self.assertIn("G102", self.ask("G102 giá bao nhiêu?"))
+        keyboard = self.ask("Gợi ý phím cơ 75% dưới 1 triệu")
+        self.assertIn("75%", keyboard)
+        self.assertIn("https://", keyboard)
+        self.assertIn("DareU", self.ask("Gợi ý tai nghe DareU dưới 500k"))
+        self.assertIn("2.090.000", self.ask("Gợi ý màn hình dưới 2,2 triệu"))
+        self.assertIn("chưa tìm thấy", self.ask("Gợi ý màn hình dưới 500k"))
+
+    def test_multiple_gpu_references_need_clarification(self) -> None:
+        self.ask("So sánh RTX 5090 và RTX 4090")
+        answer = self.ask("Con đó dùng nguồn 750W được không?")
+        self.assertIn("RTX 5090 hay RTX 4090", answer)
+        self.assertNotIn("CHƯA ĐẠT KHUYẾN NGHỊ", answer)
+
+
 class TestSmartHardwareAdvisor(unittest.TestCase):
     def test_variants_pc_build_compat_followup_and_ood(self) -> None:
         svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None)
@@ -339,7 +522,7 @@ class TestExpertHardwarePlaybook(unittest.TestCase):
                 ("Cắm dây màn hình vào Mainboard hay Card đồ họa?", ("Card đồ họa rời", "DisplayPort")),
                 ("Bật máy quạt quay nhưng không lên hình thì kiểm tra gì trước?", ("EZ Debug LED", "DRAM")),
                 ("Sau khi cài Windows xong cần làm những bước nào?", ("XMP", "EXPO", "Driver")),
-                ("Xin chào, bạn hỗ trợ được gì?", ("1.650", "tương thích")),
+                ("Xin chào, bạn hỗ trợ được gì?", (f"{len(svc.advisor.catalog.products):,}".replace(",", "."), "tương thích")),
             ]
             for query, expected_terms in cases:
                 res = svc.public_chat(query_text=query, session_id="playbook-test")
@@ -895,9 +1078,10 @@ class TestGolden40InteractiveSuite(unittest.TestCase):
             self.assertEqual(r_gold["route_state"], "BLURRY_OR_IRRELEVANT")
 
             # 6b. Full 1,650-product pricing coverage & screenshot price replay ("giá mà" / "giá của 5050")
-            self.assertEqual(len(svc.advisor.catalog.products), 1650)
+            self.assertEqual(sum(p.price_source is None for p in svc.advisor.catalog.products), 1650)
             for prod in svc.advisor.catalog.products:
-                self.assertGreaterEqual(prod.est_price_vnd, 250_000, f"Unpriced product: {prod.doc_id}")
+                minimum_price = 1 if prod.price_source else 250_000
+                self.assertGreaterEqual(prod.est_price_vnd, minimum_price, f"Unpriced product: {prod.doc_id}")
 
             r_5050 = svc.chat(query_text="RTX 5050 có TDP bao nhiêu W?", session_id="g4-5050")
             self.assertIn("RTX 5050", r_5050["answer"])
@@ -1518,6 +1702,21 @@ class TestGpuRankingSwapAmdCostSavingAndDeepMultiTurn(unittest.TestCase):
             self.assertEqual(ab_d2["parts"]["CPU"].platform, "amd")
             self.assertEqual(ab_d2["parts"]["GPU"].gpu_series, "RX 9070 XT")
             self.assertIn("Ryzen", d2["answer"])
+
+            # Verify E:-drive centralized storage config & zero-wait warmup_all()
+            import os
+            import tempfile
+
+            st_cfg = svc.storage_config
+            self.assertTrue(str(st_cfg.root_dir).lower().startswith("e:"))
+            self.assertEqual(os.environ.get("HF_HOME"), str(st_cfg.hf_cache_dir))
+            self.assertEqual(tempfile.gettempdir().lower(), str(st_cfg.temp_dir).lower())
+            self.assertTrue((st_cfg.vncorenlp_dir / "VnCoreNLP-1.2.jar").is_file())
+
+            w_rep = svc.warmup_all(preload_stt=False, preload_gpu_llm=False)
+            self.assertTrue(w_rep["warmed_up"])
+            self.assertEqual(w_rep["stages"]["catalog_and_rag"]["products"], len(svc.advisor.catalog.products))
+            self.assertEqual(w_rep["stages"]["router_and_blur"]["status"], "ready")
         finally:
             svc.close()
 

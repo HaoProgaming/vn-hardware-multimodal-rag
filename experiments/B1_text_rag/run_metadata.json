@@ -1,0 +1,18 @@
+{
+  "run_id": "B1_text_rag",
+  "system_key": "b1",
+  "timestamp_utc": "2026-11-27T16:30:15.566582+00:00",
+  "git_commit": "63c5514",
+  "seed": 42,
+  "hardware_profile": "local_rtx3050_4gb",
+  "execution_mode": "local_verify",
+  "model_name": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
+  "quantization": "awq_4bit",
+  "temperature": 0.0,
+  "top_p": 1.0,
+  "do_sample": false,
+  "use_rag": true,
+  "test_file": "data/test_gold_frozen/test_gold_v1.jsonl",
+  "test_sha256_verified": true,
+  "total_samples": 400
+}

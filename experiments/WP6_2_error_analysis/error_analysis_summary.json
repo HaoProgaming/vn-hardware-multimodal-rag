@@ -1,0 +1,273 @@
+{
+  "total_queries_evaluated": 400,
+  "total_non_perfect_cases": 87,
+  "perfect_score_2_rate_pct": 78.25,
+  "taxonomy_counts": {
+    "ERR_VISION_OCR": 0,
+    "ERR_RETRIEVAL_MISMATCH": 17,
+    "ERR_SYNTHESIS_REASONING": 70
+  },
+  "by_sub_scenario": {
+    "T1": 36,
+    "T2": 20,
+    "T3a": 5,
+    "T3b": 26
+  },
+  "sample_cases": [
+    {
+      "Query_ID": "GOLD_T1_111",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_ASUS_ROG_OC_RTX5090_32GB",
+        "GPU_ASUS_PRIME_OC_RTX5090_32GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_ASUS_ROG_OC_RTX5090_32GB",
+        "CASE_HYTE_CS_HYTE_Y70TI_BLK"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa ASUS ROG ASTRAL / STRIX OC RTX 5090 32GB GDDR7** (SKU: `ROG-OC-RTX5090-32GB`) [GPU_ASUS_ROG_OC_RTX5090_32GB]:\n- Mã hiệu sản phẩm (SKU): ROG-OC-RTX5090-32GB [GPU_ASUS_ROG_OC_RTX5090_32GB]\n- Chip"
+    },
+    {
+      "Query_ID": "GOLD_T1_112",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 1,
+      "hallucinated": false,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_MSI_SUPRIM_SOC_RTX5090_32GB",
+        "GPU_MSI_VENTUS_3X_OC_RTX5090_32GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_MSI_SUPRIM_SOC_RTX5090_32GB",
+        "CASE_HYTE_CS_HYTE_Y60_WH"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa MSI SUPRIM SOC RTX 5090 32GB GDDR7** (SKU: `SUPRIM-SOC-RTX5090-32GB`) [GPU_MSI_SUPRIM_SOC_RTX5090_32GB]:\n- Mã hiệu sản phẩm (SKU): SUPRIM-SOC-RTX5090-32GB [GPU_MSI_SUPRIM_SOC_RTX5090_32GB]\n- Ch"
+    },
+    {
+      "Query_ID": "GOLD_T1_113",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 1,
+      "hallucinated": false,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_GIGABYTE_AORUS_MASTER_RTX5090_32GB",
+        "CASE_LIAN_LI_O11VC_BLK"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_GIGABYTE_AORUS_MASTER_RTX5090_32GB",
+        "CASE_LIAN_LI_O11VC_BLK"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa Gigabyte AORUS MASTER RTX 5090 32GB GDDR7** (SKU: `AORUS-MASTER-RTX5090-32GB`) [GPU_GIGABYTE_AORUS_MASTER_RTX5090_32GB]:\n- Mã hiệu sản phẩm (SKU): AORUS-MASTER-RTX5090-32GB [GPU_GIGABYTE_AORUS_"
+    },
+    {
+      "Query_ID": "GOLD_T1_114",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_ASUS_PRIME_OC_RTX5080_16GB",
+        "GPU_ASUS_ROG_OC_RTX5080_16GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_ASUS_PRIME_OC_RTX5080_16GB",
+        "CASE_LIAN_LI_O11DEXL_WH"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa ASUS PRIME OC RTX 5080 16GB GDDR7** (SKU: `PRIME-OC-RTX5080-16GB`) [GPU_ASUS_PRIME_OC_RTX5080_16GB]:\n- Mã hiệu sản phẩm (SKU): PRIME-OC-RTX5080-16GB [GPU_ASUS_PRIME_OC_RTX5080_16GB]\n- Chip đồ h"
+    },
+    {
+      "Query_ID": "GOLD_T1_115",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_MSI_VENTUS_3X_OC_RTX5080_16GB",
+        "GPU_MSI_VENTUS_2X_OC_RTX5080_16GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_MSI_VENTUS_3X_OC_RTX5080_16GB",
+        "CASE_LIAN_LI_LAN207_BLK"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa MSI VENTUS 3X OC RTX 5080 16GB GDDR7** (SKU: `VENTUS-3X-OC-RTX5080-16GB`) [GPU_MSI_VENTUS_3X_OC_RTX5080_16GB]:\n- Mã hiệu sản phẩm (SKU): VENTUS-3X-OC-RTX5080-16GB [GPU_MSI_VENTUS_3X_OC_RTX5080_"
+    },
+    {
+      "Query_ID": "GOLD_T1_116",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_ASUS_ROG_OC_RTX5070TI_16GB",
+        "GPU_ASUS_TUF_OC_RTX5070TI_16GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_ASUS_ROG_OC_RTX5070TI_16GB",
+        "CASE_LIAN_LI_LAN216_WH"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa ASUS ROG ASTRAL / STRIX OC RTX 5070 Ti 16GB GDDR7** (SKU: `ROG-OC-RTX5070TI-16GB`) [GPU_ASUS_ROG_OC_RTX5070TI_16GB]:\n- Mã hiệu sản phẩm (SKU): ROG-OC-RTX5070TI-16GB [GPU_ASUS_ROG_OC_RTX5070TI_1"
+    },
+    {
+      "Query_ID": "GOLD_T1_117",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_MSI_SUPRIM_SOC_RTX5070TI_16GB",
+        "GPU_MSI_VENTUS_3X_OC_RTX5070TI_16GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_MSI_SUPRIM_SOC_RTX5070TI_16GB",
+        "CASE_LIAN_LI_A3_MATX_BLK"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa MSI SUPRIM SOC RTX 5070 Ti 16GB GDDR7** (SKU: `SUPRIM-SOC-RTX5070TI-16GB`) [GPU_MSI_SUPRIM_SOC_RTX5070TI_16GB]:\n- Mã hiệu sản phẩm (SKU): SUPRIM-SOC-RTX5070TI-16GB [GPU_MSI_SUPRIM_SOC_RTX5070TI"
+    },
+    {
+      "Query_ID": "GOLD_T1_118",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 1,
+      "hallucinated": false,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_GIGABYTE_AORUS_MASTER_RTX5070TI_16GB",
+        "CASE_LIAN_LI_A4_H2O_X4_WH"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_GIGABYTE_AORUS_MASTER_RTX5070TI_16GB",
+        "CASE_LIAN_LI_A4_H2O_X4_WH"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa Gigabyte AORUS MASTER RTX 5070 Ti 16GB GDDR7** (SKU: `AORUS-MASTER-RTX5070TI-16GB`) [GPU_GIGABYTE_AORUS_MASTER_RTX5070TI_16GB]:\n- Mã hiệu sản phẩm (SKU): AORUS-MASTER-RTX5070TI-16GB [GPU_GIGABY"
+    },
+    {
+      "Query_ID": "GOLD_T1_119",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_ASUS_PRIME_OC_RTX5070_12GB",
+        "GPU_ASUS_ROG_OC_RTX5070_12GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_ASUS_PRIME_OC_RTX5070_12GB",
+        "CASE_FRACTAL_DESIGN_FD_C_NOR1C_BLK"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa ASUS PRIME OC RTX 5070 12GB GDDR7** (SKU: `PRIME-OC-RTX5070-12GB`) [GPU_ASUS_PRIME_OC_RTX5070_12GB]:\n- Mã hiệu sản phẩm (SKU): PRIME-OC-RTX5070-12GB [GPU_ASUS_PRIME_OC_RTX5070_12GB]\n- Chip đồ h"
+    },
+    {
+      "Query_ID": "GOLD_T1_120",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 1,
+      "hallucinated": false,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_MSI_VENTUS_3X_OC_RTX5070_12GB",
+        "GPU_MSI_VENTUS_2X_OC_RTX5070_12GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_MSI_VENTUS_3X_OC_RTX5070_12GB",
+        "CASE_FRACTAL_DESIGN_FD_C_TER1N_WH"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa MSI VENTUS 3X OC RTX 5070 12GB GDDR7** (SKU: `VENTUS-3X-OC-RTX5070-12GB`) [GPU_MSI_VENTUS_3X_OC_RTX5070_12GB]:\n- Mã hiệu sản phẩm (SKU): VENTUS-3X-OC-RTX5070-12GB [GPU_MSI_VENTUS_3X_OC_RTX5070_"
+    },
+    {
+      "Query_ID": "GOLD_T1_121",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_ASUS_ROG_OC_RTX5060TI16GB_16GB",
+        "GPU_ASUS_PRIME_OC_RTX5060TI16GB_16GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_ASUS_ROG_OC_RTX5060TI16GB_16GB",
+        "CASE_MONTECH_KING_95_PRO_BLK"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa ASUS ROG ASTRAL / STRIX OC RTX 5060 Ti 16GB 16GB GDDR7** (SKU: `ROG-OC-RTX5060TI16GB-16GB`) [GPU_ASUS_ROG_OC_RTX5060TI16GB_16GB]:\n- Mã hiệu sản phẩm (SKU): ROG-OC-RTX5060TI16GB-16GB [GPU_ASUS_R"
+    },
+    {
+      "Query_ID": "GOLD_T1_122",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_MSI_SUPRIM_SOC_RTX5060TI16GB_16GB",
+        "GPU_MSI_VENTUS_3X_OC_RTX5060TI16GB_16GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_MSI_SUPRIM_SOC_RTX5060TI16GB_16GB",
+        "CASE_MONTECH_AIR_903_MAX_WH"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa MSI SUPRIM SOC RTX 5060 Ti 16GB 16GB GDDR7** (SKU: `SUPRIM-SOC-RTX5060TI16GB-16GB`) [GPU_MSI_SUPRIM_SOC_RTX5060TI16GB_16GB]:\n- Mã hiệu sản phẩm (SKU): SUPRIM-SOC-RTX5060TI16GB-16GB [GPU_MSI_SUP"
+    },
+    {
+      "Query_ID": "GOLD_T1_123",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_GIGABYTE_AORUS_MASTER_RTX5060TI16GB_16GB",
+        "GPU_ASUS_PRIME_OC_RTX5060TI16GB_16GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_GIGABYTE_AORUS_MASTER_RTX5060TI16GB_16GB",
+        "CASE_ANTEC_ANTEC_FLUX_PRO_BLK"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa Gigabyte AORUS MASTER RTX 5060 Ti 16GB 16GB GDDR7** (SKU: `AORUS-MASTER-RTX5060TI16GB-16GB`) [GPU_GIGABYTE_AORUS_MASTER_RTX5060TI16GB_16GB]:\n- Mã hiệu sản phẩm (SKU): AORUS-MASTER-RTX5060TI16GB"
+    },
+    {
+      "Query_ID": "GOLD_T1_124",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_ASUS_PRIME_OC_RTX5060TI8GB_8GB",
+        "GPU_ASUS_DUAL_OC_RTX5060TI8GB_8GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_ASUS_PRIME_OC_RTX5060TI8GB_8GB",
+        "CASE_ANTEC_ANTEC_C8_WH"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa ASUS PRIME OC RTX 5060 Ti 8GB 8GB GDDR7** (SKU: `PRIME-OC-RTX5060TI8GB-8GB`) [GPU_ASUS_PRIME_OC_RTX5060TI8GB_8GB]:\n- Mã hiệu sản phẩm (SKU): PRIME-OC-RTX5060TI8GB-8GB [GPU_ASUS_PRIME_OC_RTX5060"
+    },
+    {
+      "Query_ID": "GOLD_T1_125",
+      "Sub_Scenario": "T1",
+      "error_tag": "ERR_SYNTHESIS_REASONING",
+      "factual_score": 0,
+      "hallucinated": true,
+      "detected_visual_sku": null,
+      "retrieved_doc_ids": [
+        "GPU_MSI_VENTUS_3X_OC_RTX5060TI8GB_8GB",
+        "GPU_MSI_VENTUS_2X_OC_RTX5060TI8GB_8GB"
+      ],
+      "ground_truth_doc_ids": [
+        "GPU_MSI_VENTUS_3X_OC_RTX5060TI8GB_8GB",
+        "CASE_NZXT_CC_H61F_BLK"
+      ],
+      "answer_preview": "Thông số kỹ thuật chính hãng của **Card đồ họa MSI VENTUS 3X OC RTX 5060 Ti 8GB 8GB GDDR7** (SKU: `VENTUS-3X-OC-RTX5060TI8GB-8GB`) [GPU_MSI_VENTUS_3X_OC_RTX5060TI8GB_8GB]:\n- Mã hiệu sản phẩm (SKU): VENTUS-3X-OC-RTX5060TI8GB-8GB [GPU_MSI_VEN"
+    }
+  ]
+}

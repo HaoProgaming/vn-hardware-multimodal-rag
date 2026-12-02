@@ -21,6 +21,7 @@ Thumbs.db
 
 # HuggingFace, vLLM & Local Models / Caches
 models/
+storage/
 checkpoints/
 *.safetensors
 *.bin
@@ -37,6 +38,7 @@ data/raw_specs/*
 !data/raw_specs/sample_hardware_specs.json
 !data/raw_specs/hardware_specs_corpus.jsonl
 !data/raw_specs/corpus_manifest.json
+!data/raw_specs/peripheral_catalog.json
 data/processed_chunks/*
 !data/processed_chunks/.gitkeep
 !data/processed_chunks/sample_chunks.jsonl

@@ -27,6 +27,10 @@ import socket
 from typing import Any
 import urllib.parse
 
+from src.app.storage_config import apply_storage_environment
+
+apply_storage_environment()
+
 from src.app.auth import AdminAuthManager
 from src.app.service import MultimodalAssistantService
 
@@ -480,13 +484,41 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--mode", choices=("local_verify", "live_engine"), default="local_verify")
     parser.add_argument("--portal", choices=("all", "chat", "admin"), default="all")
+    parser.add_argument(
+        "--preload",
+        dest="preload",
+        action="store_true",
+        default=True,
+        help="Preload & warm up RAG, VnCoreNLP, Router, PhoWhisper STT, and GPU LLM at startup (default: ON).",
+    )
+    parser.add_argument(
+        "--no-preload",
+        dest="preload",
+        action="store_false",
+        help="Skip eager resource warmup at startup.",
+    )
+    parser.add_argument(
+        "--warmup-role",
+        choices=("text_llm", "grounded_vlm"),
+        default="text_llm",
+        help="Which 4-bit model role to keep resident in VRAM on startup when sequential_offload=True.",
+    )
     args = parser.parse_args()
 
     bind_host = "0.0.0.0" if args.lan else args.host
     server, service, auth = create_standalone_server(
         host=bind_host, port=args.port, mode=args.mode, portal=args.portal
     )
-    if args.mode == "live_engine":
+    if args.preload:
+        print("=" * 68)
+        print("[Startup Preload] Đang nạp sẵn toàn bộ tài nguyên từ ổ E: vào RAM/VRAM...")
+        report = service.warmup_all(
+            preload_gpu_llm=(args.mode == "live_engine"),
+            gpu_role=args.warmup_role,
+            verbose=True,
+        )
+        print(f"[Startup Preload] HOÀN TẤT trong {report['total_ms']} ms — SẴN SÀNG PHẢN HỒI TỨC THÌ (0s CHỜ)!")
+    elif args.mode == "live_engine":
         gc.collect()
         try:
             pipe_p = service._pipelines["P"]

@@ -195,21 +195,120 @@ class VietnameseHardwareSTT:
         self,
         model_name: str = "vinai/PhoWhisper-small",
         device: str = "cpu",
+        local_model_dir: Path | str | None = None,
     ) -> None:
         self.model_name = model_name
         self.device = device
+        default_local = Path(__file__).resolve().parents[2] / "models" / "phowhisper_small_safetensors"
+        self.local_model_dir = Path(local_model_dir) if local_model_dir else default_local
         self._pipe: Any = None
+
+    @property
+    def is_loaded(self) -> bool:
+        return self._pipe is not None
+
+    def _resolve_model_source(self) -> tuple[str, bool]:
+        if (self.local_model_dir / "model.safetensors").is_file():
+            return str(self.local_model_dir), True
+        return self.model_name, False
 
     def _ensure_pipeline(self) -> Any:
         if self._pipe is None:
-            from transformers import pipeline
-
-            self._pipe = pipeline(
-                "automatic-speech-recognition",
-                model=self.model_name,
-                device=self.device,
+            import torch
+            from transformers import (
+                AutoFeatureExtractor,
+                AutoTokenizer,
+                WhisperForConditionalGeneration,
+                pipeline,
             )
+
+            src, is_local = self._resolve_model_source()
+            if is_local:
+                try:
+                    model = WhisperForConditionalGeneration.from_pretrained(
+                        src,
+                        local_files_only=True,
+                        dtype=torch.float16,
+                        device_map=self.device,
+                        low_cpu_mem_usage=True,
+                    )
+                    pipe_kwargs: dict[str, Any] = {}
+                except Exception:
+                    model = WhisperForConditionalGeneration.from_pretrained(
+                        src,
+                        local_files_only=True,
+                        dtype=torch.float16,
+                        low_cpu_mem_usage=True,
+                    )
+                    pipe_kwargs = {"device": self.device}
+                tokenizer = AutoTokenizer.from_pretrained(src, local_files_only=True)
+                feature_extractor = AutoFeatureExtractor.from_pretrained(src, local_files_only=True)
+                self._pipe = pipeline(
+                    "automatic-speech-recognition",
+                    model=model,
+                    tokenizer=tokenizer,
+                    feature_extractor=feature_extractor,
+                    **pipe_kwargs,
+                )
+            else:
+                self._pipe = pipeline(
+                    "automatic-speech-recognition",
+                    model=self.model_name,
+                    device=self.device,
+                )
         return self._pipe
+
+    @staticmethod
+    def _load_wav_pcm_16k(audio_path: Path) -> Any | None:
+        """Reads uncompressed PCM `.wav` directly via stdlib `wave` + `numpy` (no ffmpeg needed)."""
+        import wave
+        import numpy as np
+
+        try:
+            with wave.open(str(audio_path), "rb") as wf:
+                n_channels = wf.getnchannels()
+                sampwidth = wf.getsampwidth()
+                framerate = wf.getframerate()
+                n_frames = wf.getnframes()
+                if n_frames <= 0 or sampwidth not in (1, 2, 4):
+                    return None
+                raw_bytes = wf.readframes(n_frames)
+        except Exception:
+            return None
+
+        if sampwidth == 2:
+            pcm = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+        elif sampwidth == 4:
+            pcm = np.frombuffer(raw_bytes, dtype=np.int32).astype(np.float32) / 2147483648.0
+        else:
+            pcm = (np.frombuffer(raw_bytes, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+
+        if n_channels > 1:
+            pcm = pcm.reshape(-1, n_channels).mean(axis=1)
+        if framerate != 16000 and len(pcm) > 1:
+            duration = len(pcm) / float(framerate)
+            target_len = max(1, int(round(duration * 16000)))
+            x_old = np.linspace(0.0, 1.0, num=len(pcm), endpoint=False)
+            x_new = np.linspace(0.0, 1.0, num=target_len, endpoint=False)
+            pcm = np.interp(x_new, x_old, pcm).astype(np.float32)
+        return {"raw": pcm.astype(np.float32), "sampling_rate": 16000}
+
+    def preload(self) -> dict[str, Any]:
+        """Pre-loads `vinai/PhoWhisper` into CPU RAM and runs a 0.1s silent warm-up pass."""
+        t0 = time.perf_counter()
+        asr = self._ensure_pipeline()
+        import numpy as np
+
+        silent_audio = np.zeros(1600, dtype=np.float32)
+        asr({"raw": silent_audio, "sampling_rate": 16000})
+        src, is_local = self._resolve_model_source()
+        return {
+            "loaded": True,
+            "model_name": self.model_name,
+            "source": src if is_local else self.model_name,
+            "device": self.device,
+            "warmup_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
 
     def transcribe_and_normalize(
         self,
@@ -223,7 +322,9 @@ class VietnameseHardwareSTT:
             backend = "text_normalizer"
         elif audio_path is not None and Path(audio_path).is_file():
             asr = self._ensure_pipeline()
-            out = asr(str(audio_path))
+            p_aud = Path(audio_path)
+            wav_input = self._load_wav_pcm_16k(p_aud) if p_aud.suffix.lower() == ".wav" else None
+            out = asr(wav_input if wav_input is not None else str(p_aud))
             raw_text = str(out.get("text", "")).strip()
             backend = self.model_name
         else:

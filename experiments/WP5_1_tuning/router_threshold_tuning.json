@@ -1,0 +1,264 @@
+{
+  "strict_disjoint_from_test_gold": true,
+  "validation_split": "data/train_val_router/val_router.jsonl",
+  "image_laplacian_summary": {
+    "sharp_min": 8721.14,
+    "sharp_median": 9547.77,
+    "blur_or_irrel_max": 1.21,
+    "blur_or_irrel_median": 1.07
+  },
+  "grid_trials": [
+    {
+      "blur_threshold": 50.0,
+      "confidence_threshold": 0.5,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5946
+    },
+    {
+      "blur_threshold": 50.0,
+      "confidence_threshold": 0.55,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6338
+    },
+    {
+      "blur_threshold": 50.0,
+      "confidence_threshold": 0.6,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 3.0983
+    },
+    {
+      "blur_threshold": 50.0,
+      "confidence_threshold": 0.65,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 3.3014
+    },
+    {
+      "blur_threshold": 50.0,
+      "confidence_threshold": 0.7,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.8152
+    },
+    {
+      "blur_threshold": 50.0,
+      "confidence_threshold": 0.75,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6004
+    },
+    {
+      "blur_threshold": 50.0,
+      "confidence_threshold": 0.8,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.7087
+    },
+    {
+      "blur_threshold": 65.0,
+      "confidence_threshold": 0.5,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6085
+    },
+    {
+      "blur_threshold": 65.0,
+      "confidence_threshold": 0.55,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6563
+    },
+    {
+      "blur_threshold": 65.0,
+      "confidence_threshold": 0.6,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.694
+    },
+    {
+      "blur_threshold": 65.0,
+      "confidence_threshold": 0.65,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.8268
+    },
+    {
+      "blur_threshold": 65.0,
+      "confidence_threshold": 0.7,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5542
+    },
+    {
+      "blur_threshold": 65.0,
+      "confidence_threshold": 0.75,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5706
+    },
+    {
+      "blur_threshold": 65.0,
+      "confidence_threshold": 0.8,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5939
+    },
+    {
+      "blur_threshold": 80.0,
+      "confidence_threshold": 0.5,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5573
+    },
+    {
+      "blur_threshold": 80.0,
+      "confidence_threshold": 0.55,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5519
+    },
+    {
+      "blur_threshold": 80.0,
+      "confidence_threshold": 0.6,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5551
+    },
+    {
+      "blur_threshold": 80.0,
+      "confidence_threshold": 0.65,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.4191
+    },
+    {
+      "blur_threshold": 80.0,
+      "confidence_threshold": 0.7,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5585
+    },
+    {
+      "blur_threshold": 80.0,
+      "confidence_threshold": 0.75,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5959
+    },
+    {
+      "blur_threshold": 80.0,
+      "confidence_threshold": 0.8,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.7193
+    },
+    {
+      "blur_threshold": 100.0,
+      "confidence_threshold": 0.5,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5584
+    },
+    {
+      "blur_threshold": 100.0,
+      "confidence_threshold": 0.55,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6478
+    },
+    {
+      "blur_threshold": 100.0,
+      "confidence_threshold": 0.6,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.7125
+    },
+    {
+      "blur_threshold": 100.0,
+      "confidence_threshold": 0.65,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6806
+    },
+    {
+      "blur_threshold": 100.0,
+      "confidence_threshold": 0.7,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.783
+    },
+    {
+      "blur_threshold": 100.0,
+      "confidence_threshold": 0.75,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6324
+    },
+    {
+      "blur_threshold": 100.0,
+      "confidence_threshold": 0.8,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5228
+    },
+    {
+      "blur_threshold": 120.0,
+      "confidence_threshold": 0.5,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6269
+    },
+    {
+      "blur_threshold": 120.0,
+      "confidence_threshold": 0.55,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.5744
+    },
+    {
+      "blur_threshold": 120.0,
+      "confidence_threshold": 0.6,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6704
+    },
+    {
+      "blur_threshold": 120.0,
+      "confidence_threshold": 0.65,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.642
+    },
+    {
+      "blur_threshold": 120.0,
+      "confidence_threshold": 0.7,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6296
+    },
+    {
+      "blur_threshold": 120.0,
+      "confidence_threshold": 0.75,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.7474
+    },
+    {
+      "blur_threshold": 120.0,
+      "confidence_threshold": 0.8,
+      "accuracy": 1.0,
+      "macro_f1": 1.0,
+      "mean_latency_ms": 2.6359
+    }
+  ],
+  "best_config": {
+    "blur_threshold": 80.0,
+    "confidence_threshold": 0.65,
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "mean_latency_ms": 2.4191
+  }
+}

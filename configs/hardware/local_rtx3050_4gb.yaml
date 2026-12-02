@@ -46,8 +46,9 @@ retrieval:
     collection_name: "hardware_specs_v1"
   vncorenlp:
     preferred_dirs:
-      - "D:/NLP/vncorenlp_model"
       - "./models/vncorenlp"
+      - "E:/vn-hardware-multimodal-rag/models/vncorenlp"
+      - "D:/NLP/vncorenlp_model"
     fallback_to_regex: true
 
 stt:

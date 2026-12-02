@@ -1,0 +1,89 @@
+{
+  "run_id": "P_proposed_system_sanity_live_20",
+  "execution_mode": "live_engine",
+  "hardware_profile": "local_rtx3050_4gb",
+  "overall": {
+    "count": 20,
+    "tier1_retrieval": {
+      "recall@1": 1.0,
+      "recall@3": 1.0,
+      "recall@4": 1.0,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 1.0,
+      "evaluated_queries": 20
+    },
+    "tier2_quality": {
+      "factual_correctness_mean_0_2": 1.65,
+      "factual_correctness_pct": 82.5,
+      "exact_score_2_rate_pct": 65.0,
+      "partial_score_1_rate_pct": 35.0,
+      "fail_score_0_rate_pct": 0.0,
+      "faithfulness_mean": 1.0,
+      "hallucination_rate_pct": 0.0,
+      "refusal_rate_pct": 0.0
+    },
+    "tier3_efficiency": {
+      "mean_t_retrieval_ms": 23.95,
+      "mean_t_vqe_ms": 0.0,
+      "mean_t_gen_ms": 25454.17,
+      "mean_t_total_ms": 25478.2,
+      "p95_t_total_ms": 22948.56,
+      "mean_tokens_per_sec": 6.04,
+      "peak_vram_gb": 2.1696
+    },
+    "error_taxonomy_counts": {
+      "ERR_SYNTHESIS_REASONING": 7,
+      "OK": 13
+    }
+  },
+  "by_scenario": {
+    "T1": {
+      "count": 20,
+      "tier1_retrieval": {
+        "recall@1": 1.0,
+        "recall@3": 1.0,
+        "recall@4": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0,
+        "evaluated_queries": 20
+      },
+      "tier2_quality": {
+        "factual_correctness_mean_0_2": 1.65,
+        "factual_correctness_pct": 82.5,
+        "exact_score_2_rate_pct": 65.0,
+        "partial_score_1_rate_pct": 35.0,
+        "fail_score_0_rate_pct": 0.0,
+        "faithfulness_mean": 1.0,
+        "hallucination_rate_pct": 0.0,
+        "refusal_rate_pct": 0.0
+      },
+      "tier3_efficiency": {
+        "mean_t_retrieval_ms": 23.95,
+        "mean_t_vqe_ms": 0.0,
+        "mean_t_gen_ms": 25454.17,
+        "mean_t_total_ms": 25478.2,
+        "p95_t_total_ms": 22948.56,
+        "mean_tokens_per_sec": 6.04,
+        "peak_vram_gb": 2.1696
+      },
+      "error_taxonomy_counts": {
+        "ERR_SYNTHESIS_REASONING": 7,
+        "OK": 13
+      }
+    },
+    "T2": {
+      "count": 0
+    },
+    "T3": {
+      "count": 0
+    },
+    "T3a": {
+      "count": 0
+    },
+    "T3b": {
+      "count": 0
+    }
+  }
+}
