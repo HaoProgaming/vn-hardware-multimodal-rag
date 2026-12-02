@@ -61,9 +61,13 @@ pip install -r requirements.txt
 python scripts/check_env.py
 
 # 3. Khởi chạy Hệ thống 2 Web (Chế độ local_verify hoặc live_engine):
-#    - Web 1 (Chatbot Hỏi & Đáp công khai): http://127.0.0.1:8080/
-#    - Web 2 (Quản trị Kỹ thuật, Telemetry & Biểu đồ): http://127.0.0.1:8080/admin
+#    - Web 1 (Chatbot Hỏi & Đáp công khai — SSE Streaming, Dark Mode, Datasheet Inspector, Xuất .md):
+#      http://127.0.0.1:8080/
+#    - Web 2 (Quản trị Kỹ thuật, Telemetry P50/P95, Xuất CSV & Biểu đồ):
+#      http://127.0.0.1:8080/admin
 #      Tài khoản mặc định: admin / HardwareRAG@2026 (đổi qua ADMIN_USERNAME, ADMIN_PASSWORD)
+powershell -ExecutionPolicy Bypass -File scripts/start_lan_server.ps1 -Port 8080 -Mode live_engine
+# Hoặc chạy kiểm thử nhanh không nạp trọng số GPU lớn:
 python -m src.app.standalone_server --host 127.0.0.1 --port 8080 --mode local_verify --portal all
 
 # Hoặc chạy 2 Web trên 2 cổng hoàn toàn riêng biệt:

@@ -1,7 +1,8 @@
 """Standalone Dual-Web HTTP Server (Public Q&A Chatbot + Authenticated Admin Portal).
 
 Serves:
-- Web 1 (`GET /`): Minimal Public Q&A Chatbot (`POST /api/v1/chat`, `GET /api/v1/health`).
+- Web 1 (`GET /`): Public Q&A Chatbot (`POST /api/v1/chat`, `POST /api/v1/chat/stream`,
+  `GET/DELETE /api/v1/sessions`, `GET /api/v1/catalog`, `GET /api/v1/health`).
 - Web 2 (`GET /admin`): Authenticated Technical Telemetry & Data Visualization Portal
   (`POST /api/v1/admin/login`, `POST /api/v1/admin/logout`, `GET /api/v1/admin/session`,
    `GET /api/v1/admin/overview`, `GET /api/v1/telemetry`, `GET /api/v1/admin/figures/<fn>`,
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import binascii
 from email.parser import BytesParser
 from email.policy import default as email_policy
 import gc
@@ -32,6 +34,13 @@ from src.app.service import MultimodalAssistantService
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_CHAT_PATH = STATIC_DIR / "index.html"
 STATIC_ADMIN_PATH = STATIC_DIR / "admin.html"
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB payload safety cap
+
+_SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "SAMEORIGIN"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+)
 
 
 def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[bytes, str | None]]:
@@ -73,14 +82,29 @@ def _extract_chat_inputs(
         if "audio" in fields and fields["audio"][0]:
             aud_bytes, aud_name = fields["audio"]
     else:
-        data = json.loads((body.decode("utf-8") or "{}"))
+        try:
+            data = json.loads((body.decode("utf-8") or "{}"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("Invalid JSON request body") from exc
+        if not isinstance(data, dict):
+            raise ValueError("JSON body must be an object")
         query_text = str(data.get("query_text", ""))
         session_id = str(data.get("session_id", "default"))
         system_variant = str(data.get("system_variant", "P"))
         if data.get("image_base64"):
             b64 = str(data["image_base64"]).split(",")[-1]
-            img_bytes = base64.b64decode(b64)
+            try:
+                img_bytes = base64.b64decode(b64, validate=False)
+            except (binascii.Error, ValueError) as exc:
+                raise ValueError("Invalid base64 image payload") from exc
             img_name = str(data.get("image_filename", "upload.png"))
+        if data.get("audio_base64"):
+            b64_a = str(data["audio_base64"]).split(",")[-1]
+            try:
+                aud_bytes = base64.b64decode(b64_a, validate=False)
+            except (binascii.Error, ValueError) as exc:
+                raise ValueError("Invalid base64 audio payload") from exc
+            aud_name = str(data.get("audio_filename", "audio.wav"))
     return query_text, session_id, system_variant, img_bytes, img_name, aud_bytes, aud_name
 
 
@@ -101,6 +125,12 @@ def create_standalone_server(
     auth = AdminAuthManager(username=admin_username, password=admin_password)
 
     class _Handler(BaseHTTPRequestHandler):
+        def _write_security_headers(self, is_api: bool = True) -> None:
+            for hk, hv in _SECURITY_HEADERS:
+                self.send_header(hk, hv)
+            if is_api:
+                self.send_header("Cache-Control", "no-store")
+
         def _send_json(
             self,
             payload: dict[str, Any],
@@ -108,21 +138,29 @@ def create_standalone_server(
             extra_headers: dict[str, str] | None = None,
         ) -> None:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
-            if extra_headers:
-                for hk, hv in extra_headers.items():
-                    self.send_header(hk, hv)
-            self.end_headers()
-            self.wfile.write(raw)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self._write_security_headers(is_api=True)
+                if extra_headers:
+                    for hk, hv in extra_headers.items():
+                        self.send_header(hk, hv)
+                self.end_headers()
+                self.wfile.write(raw)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
 
         def _send_bytes(self, content: bytes, content_type: str, code: int = 200) -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(content)))
-            self.end_headers()
-            self.wfile.write(content)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(content)))
+                self._write_security_headers(is_api=False)
+                self.end_headers()
+                self.wfile.write(content)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
 
         def _require_admin(self) -> bool:
             if portal == "chat":
@@ -137,7 +175,9 @@ def create_standalone_server(
             return True
 
         def do_GET(self) -> None:  # noqa: N802
-            path = self.path.split("?", 1)[0]
+            parsed = urllib.parse.urlsplit(self.path)
+            path = parsed.path
+            qs = urllib.parse.parse_qs(parsed.query)
 
             if path in ("/", "/index.html"):
                 if portal == "admin":
@@ -155,6 +195,25 @@ def create_standalone_server(
 
             if path == "/api/v1/health":
                 self._send_json(service.public_health())
+                return
+
+            if path == "/api/v1/catalog":
+                q = str((qs.get("q") or [""])[0])
+                cat = str((qs.get("category") or [""])[0]) or None
+                try:
+                    limit = int((qs.get("limit") or ["12"])[0])
+                except ValueError:
+                    limit = 12
+                self._send_json({"items": service.search_catalog(query=q, category=cat, limit=limit)})
+                return
+
+            if path.startswith("/api/v1/catalog/"):
+                ident = urllib.parse.unquote(path[len("/api/v1/catalog/") :]).strip("/")
+                item = service.get_catalog_item(ident) if ident else None
+                if item is None:
+                    self._send_json({"error": "Product not found"}, code=404)
+                    return
+                self._send_json({"item": item})
                 return
 
             if path == "/api/v1/sessions":
@@ -211,7 +270,17 @@ def create_standalone_server(
 
         def do_POST(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
-            length = int(self.headers.get("Content-Length", "0"))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json({"error": "Invalid Content-Length"}, code=400)
+                return
+            if length < 0 or length > MAX_UPLOAD_BYTES:
+                self._send_json(
+                    {"error": "Tệp tải lên vượt quá giới hạn an toàn (tối đa 15 MB).", "code": "PAYLOAD_TOO_LARGE"},
+                    code=413,
+                )
+                return
             body = self.rfile.read(length) if length > 0 else b""
             ctype = self.headers.get("Content-Type", "application/json")
 
@@ -219,18 +288,68 @@ def create_standalone_server(
                 if portal == "admin":
                     self._send_json({"error": "Public chat disabled on admin-only server"}, code=404)
                     return
-                query_text, session_id, _var, img_b, img_n, aud_b, aud_n = _extract_chat_inputs(
-                    ctype, body
-                )
-                payload = service.public_chat(
-                    query_text=query_text,
-                    image_bytes=img_b,
-                    image_filename=img_n,
-                    audio_bytes=aud_b,
-                    audio_filename=aud_n,
-                    session_id=session_id,
-                )
-                self._send_json(payload)
+                try:
+                    query_text, session_id, _var, img_b, img_n, aud_b, aud_n = _extract_chat_inputs(ctype, body)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, code=400)
+                    return
+                try:
+                    payload = service.public_chat(
+                        query_text=query_text,
+                        image_bytes=img_b,
+                        image_filename=img_n,
+                        audio_bytes=aud_b,
+                        audio_filename=aud_n,
+                        session_id=session_id,
+                    )
+                    self._send_json(payload)
+                except Exception as exc:
+                    self._send_json({"error": f"Lỗi xử lý truy vấn: {exc}"}, code=500)
+                return
+
+            if path == "/api/v1/chat/stream":
+                if portal == "admin":
+                    self._send_json({"error": "Public chat disabled on admin-only server"}, code=404)
+                    return
+                try:
+                    query_text, session_id, _var, img_b, img_n, aud_b, aud_n = _extract_chat_inputs(ctype, body)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, code=400)
+                    return
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-cache, no-store")
+                    self.send_header("Connection", "close")
+                    self.send_header("X-Accel-Buffering", "no")
+                    self._write_security_headers(is_api=False)
+                    self.end_headers()
+                    for ev_name, ev_data in service.stream_public_chat(
+                        query_text=query_text,
+                        image_bytes=img_b,
+                        image_filename=img_n,
+                        audio_bytes=aud_b,
+                        audio_filename=aud_n,
+                        session_id=session_id,
+                    ):
+                        chunk_bytes = (
+                            f"event: {ev_name}\ndata: {json.dumps(ev_data, ensure_ascii=False)}\n\n"
+                        ).encode("utf-8")
+                        self.wfile.write(chunk_bytes)
+                        self.wfile.flush()
+                    self.close_connection = True
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    self.close_connection = True
+                except Exception as exc:
+                    try:
+                        err_bytes = (
+                            f"event: error\ndata: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
+                        ).encode("utf-8")
+                        self.wfile.write(err_bytes)
+                        self.wfile.flush()
+                    except OSError:
+                        pass
+                    self.close_connection = True
                 return
 
             if path == "/api/v1/admin/login":
@@ -239,14 +358,16 @@ def create_standalone_server(
                     return
                 try:
                     data = json.loads(body.decode("utf-8") or "{}")
-                except json.JSONDecodeError:
+                except (UnicodeDecodeError, json.JSONDecodeError):
                     self._send_json({"error": "Invalid JSON"}, code=400)
                     return
                 uname = str(data.get("username", ""))
                 pw = str(data.get("password", ""))
-                ok, err_code, err_msg = auth.authenticate_detailed(uname, pw)
+                client_ip = str(self.client_address[0]) if self.client_address else "global"
+                ok, err_code, err_msg = auth.authenticate_detailed(uname, pw, client_id=client_ip)
                 if not ok:
-                    self._send_json({"error": err_msg, "code": err_code}, code=401)
+                    status_code = 429 if err_code == "TOO_MANY_ATTEMPTS" else 401
+                    self._send_json({"error": err_msg, "code": err_code}, code=status_code)
                     return
                 token = auth.create_session_token(auth.username)
                 self._send_json(
@@ -268,9 +389,13 @@ def create_standalone_server(
             if path == "/api/v1/admin/playground":
                 if not self._require_admin():
                     return
-                query_text, session_id, system_variant, img_b, img_n, aud_b, aud_n = _extract_chat_inputs(
-                    ctype, body
-                )
+                try:
+                    query_text, session_id, system_variant, img_b, img_n, aud_b, aud_n = _extract_chat_inputs(
+                        ctype, body
+                    )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, code=400)
+                    return
                 payload = service.chat(
                     query_text=query_text,
                     image_bytes=img_b,
@@ -287,6 +412,13 @@ def create_standalone_server(
 
         def do_DELETE(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
+            if path == "/api/v1/sessions":
+                if portal == "admin":
+                    self._send_json({"error": "Not found"}, code=404)
+                    return
+                cleared = service.clear_all_public_sessions()
+                self._send_json({"cleared": cleared})
+                return
             if path.startswith("/api/v1/sessions/"):
                 if portal == "admin":
                     self._send_json({"error": "Not found"}, code=404)

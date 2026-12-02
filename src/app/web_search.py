@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 import html
 from html.parser import HTMLParser
 import re
+import threading
+import time
 from typing import Iterable
 import urllib.parse
 import urllib.request
@@ -103,16 +106,35 @@ class _DuckDuckGoHTMLParser(HTMLParser):
 
 
 class LiveWebSearcher:
-    """Queries DuckDuckGo HTML/Lite over HTTP(S) without external packages."""
+    """Queries DuckDuckGo HTML/Lite & Bing RSS with RAM-only TTL LRU cache & circuit breaker."""
 
     _ENDPOINTS = (
         "https://html.duckduckgo.com/html/",
         "https://lite.duckduckgo.com/lite/",
     )
 
-    def __init__(self, timeout_s: float = 5.0, max_results: int = 4) -> None:
+    def __init__(
+        self,
+        timeout_s: float = 5.0,
+        max_results: int = 4,
+        cache_ttl_s: float = 600.0,
+        max_cache_entries: int = 128,
+    ) -> None:
         self.timeout_s = float(timeout_s)
         self.max_results = int(max_results)
+        self.cache_ttl_s = float(cache_ttl_s)
+        self.max_cache_entries = int(max_cache_entries)
+        self._lock = threading.Lock()
+        self._cache: OrderedDict[str, tuple[float, list[WebSearchResult]]] = OrderedDict()
+        self._consecutive_failures = 0
+        self._circuit_open_until = 0.0
+
+    def clear_cache(self) -> None:
+        """Clears RAM-only search cache on server shutdown."""
+        with self._lock:
+            self._cache.clear()
+            self._consecutive_failures = 0
+            self._circuit_open_until = 0.0
 
     def _fetch_endpoint(self, endpoint: str, query: str) -> list[WebSearchResult]:
         payload = urllib.parse.urlencode({"q": query, "kl": "vn-vi"}).encode("utf-8")
@@ -207,19 +229,57 @@ class LiveWebSearcher:
         if not q:
             return []
         limit = max_results if max_results is not None else self.max_results
+        cache_key = f"{q.lower()}|{limit}"
+        now = time.monotonic()
+
+        with self._lock:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                ts, items = cached
+                if now - ts <= self.cache_ttl_s:
+                    self._cache.move_to_end(cache_key)
+                    return list(items[:limit])
+                self._cache.pop(cache_key, None)
+            if now < self._circuit_open_until:
+                return []
+
+        found_hits: list[WebSearchResult] = []
+        network_failed_all = True
         for ep in self._ENDPOINTS:
             try:
                 hits = self._fetch_endpoint(ep, q)
+                network_failed_all = False
                 if hits:
-                    return hits[:limit]
+                    found_hits = hits[:limit]
+                    break
             except Exception:
                 continue
-        try:
-            hits = self._fetch_bing_rss(q, limit)
-            if hits:
-                return hits[:limit]
-        except Exception:
-            pass
+        if not found_hits:
+            try:
+                hits = self._fetch_bing_rss(q, limit)
+                network_failed_all = False
+                if hits:
+                    found_hits = hits[:limit]
+            except Exception:
+                pass
+
+        with self._lock:
+            if found_hits:
+                self._consecutive_failures = 0
+                self._circuit_open_until = 0.0
+                self._cache[cache_key] = (now, list(found_hits))
+                while len(self._cache) > self.max_cache_entries:
+                    self._cache.popitem(last=False)
+                return list(found_hits)
+            if network_failed_all:
+                self._consecutive_failures += 1
+                if self._consecutive_failures >= 3:
+                    self._circuit_open_until = now + 20.0
+            else:
+                self._consecutive_failures = 0
+                self._cache[cache_key] = (now, [])
+                while len(self._cache) > self.max_cache_entries:
+                    self._cache.popitem(last=False)
         return []
 
     def search_hardware_vietnam(

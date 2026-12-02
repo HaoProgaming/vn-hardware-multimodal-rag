@@ -243,6 +243,8 @@ def estimate_price_vnd(prod: Any) -> int:
     if cat == "Mainboard":
         chip = str(getattr(prod, "chipset", "")).upper()
         chip_map = {
+            "WRX90": 32_000_000,
+            "TRX50": 24_500_000,
             "Z890": 7_800_000,
             "X870E": 9_500_000,
             "X870": 6_900_000,
@@ -256,6 +258,7 @@ def estimate_price_vnd(prod: Any) -> int:
             "B650": 3_800_000,
             "B550": 2_450_000,
             "B450": 1_850_000,
+            "H810": 2_450_000,
             "H610": 2_050_000,
             "A520": 1_650_000,
         }
@@ -332,7 +335,7 @@ def estimate_price_vnd(prod: Any) -> int:
     if cat == "Cooling":
         if bool(getattr(prod, "is_aio", False)):
             rad = int(getattr(prod, "rad_size_mm", 240))
-            base = 3_200_000 if rad >= 360 else 2_150_000
+            base = 3_850_000 if rad >= 420 else (3_200_000 if rad >= 360 else 2_150_000)
         else:
             tdp = int(getattr(prod, "cooler_tdp_w", 200))
             base = 1_050_000 if tdp >= 240 else 700_000

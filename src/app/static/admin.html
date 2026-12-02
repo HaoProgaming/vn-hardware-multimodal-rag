@@ -436,12 +436,15 @@
             </div>
           </div>
           <div class="panel">
-            <h3>Nhật ký Vết Thực thi Gần nhất (Live Trace Log)</h3>
-            <p class="desc">Theo dõi mã SKU trích xuất từ ảnh (VQE), danh sách <code>Doc_ID</code> truy xuất và tổng thời gian phản hồi.</p>
-            <div style="margin-bottom:10px;"><input id="traceFilter" type="text" placeholder="Lọc theo câu hỏi, SKU hoặc route state..." style="padding:7px 11px;border:1px solid #cbd5e1;border-radius:8px;width:320px;max-width:100%;" oninput="renderTraceTable()" /></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
+              <h3>Nhật ký Vết Thực thi Gần nhất (Live Trace Log)</h3>
+              <button type="button" class="btn-top" onclick="exportTracesCsv()">&#128190; Xuất CSV Telemetry</button>
+            </div>
+            <p class="desc">Theo dõi mã SKU trích xuất từ ảnh (VQE), nguồn tri thức (<code>Context Source</code>), danh sách <code>Doc_ID</code> truy xuất và tổng thời gian phản hồi.</p>
+            <div style="margin-bottom:10px;"><input id="traceFilter" type="text" placeholder="Lọc theo câu hỏi, SKU, nguồn hoặc route state..." style="padding:7px 11px;border:1px solid #cbd5e1;border-radius:8px;width:340px;max-width:100%;" oninput="renderTraceTable()" /></div>
             <div class="tbl-scroll">
               <table>
-                <thead><tr><th>Thời gian</th><th>Cấu hình</th><th>Route State</th><th>VQE SKU</th><th>Doc_IDs</th><th>Độ trễ (ms)</th><th>Câu hỏi</th></tr></thead>
+                <thead><tr><th>Thời gian</th><th>Cấu hình</th><th>Route State</th><th>Nguồn xử lý</th><th>VQE SKU</th><th>Doc_IDs</th><th>Độ trễ (ms)</th><th>Câu hỏi</th></tr></thead>
                 <tbody id="traceBody"></tbody>
               </table>
             </div>
@@ -558,7 +561,8 @@
                 <option value="B0">B0 — Text-only LLM</option>
               </select>
               <input type="text" id="pgQuery" placeholder="Nhập câu hỏi kỹ thuật (vd: ROG-OC-RTX5090-32GB công suất bao nhiêu W?)..." />
-              <input type="file" id="pgImage" accept="image/*" />
+              <label style="font-size:0.78rem;color:var(--muted);">Ảnh: <input type="file" id="pgImage" accept="image/*" /></label>
+              <label style="font-size:0.78rem;color:var(--muted);">Giọng nói: <input type="file" id="pgAudio" accept="audio/*" /></label>
               <button type="button" class="btn-primary" style="width:auto;padding:8px 18px;" onclick="runPlayground()">Chạy chẩn đoán</button>
             </div>
             <div class="pg-summary" id="pgSummary"></div>
@@ -833,9 +837,10 @@
 
       /* TAB 1: TELEMETRY */
       const ml = tel.mean_latencies_ms || {};
+      const activeSess = Number(d.active_ram_sessions || 0);
       document.getElementById("telKpis").innerHTML = `
-        <div class="kpi"><div class="lbl">Tổng lượt Botchat</div><div class="val">${tel.total_requests || 0}</div><div class="sub">Ghi nhận qua cả Chatbot &amp; Lab</div></div>
-        <div class="kpi green"><div class="lbl">Độ trễ TB toàn trình</div><div class="val">${(ml.t_total_ms || 0).toFixed(1)} ms</div><div class="sub">Retrieval TB: ${(ml.t_retrieval_ms || 0).toFixed(1)} ms</div></div>
+        <div class="kpi"><div class="lbl">Tổng lượt Botchat</div><div class="val">${tel.total_requests || 0}</div><div class="sub">Phiên RAM đang hoạt động: <b>${activeSess}</b></div></div>
+        <div class="kpi green"><div class="lbl">Độ trễ TB toàn trình</div><div class="val">${(ml.t_total_ms || 0).toFixed(1)} ms</div><div class="sub">P50: ${(tel.p50_total_ms || 0).toFixed(1)} ms · P95: ${(tel.p95_total_ms || 0).toFixed(1)} ms</div></div>
         <div class="kpi amber"><div class="lbl">Peak VRAM Ghi nhận</div><div class="val">${(tel.max_peak_vram_gb || 0).toFixed(3)} GB</div><div class="sub">${escapeHtml(gpu.device_name || "CPU")}</div></div>
         <div class="kpi purple"><div class="lbl">Toàn vẹn Test Set</div><div class="val">${integrity.sha256_verified ? "SHA-256 OK" : "ERROR"}</div><div class="sub">Router: ${h.router_checkpoint_loaded ? "Checkpoint Ready" : "Rule Fallback"} · ${escapeHtml(h.dense_backend)}</div></div>
       `;
@@ -1064,17 +1069,54 @@
         ? rows.map(r => {
             const lv = r.latency_vram || {};
             const rs = r.route_state || "BASELINE";
+            const src = r.context_source || "hybrid_rag";
             return `<tr>
               <td>${escapeHtml((r.timestamp_utc || "").slice(11, 19))}</td>
               <td><b>${escapeHtml(r.system_variant)}</b></td>
               <td><span class="badge ${rs === 'TEXT_ONLY' ? 'ok' : (rs === 'BLURRY_OR_IRRELEVANT' ? 'warn' : '')}">${escapeHtml(rs)}</span></td>
+              <td><code>${escapeHtml(src)}</code></td>
               <td>${escapeHtml(r.detected_visual_sku || "—")}</td>
               <td>${escapeHtml((r.retrieved_doc_ids || []).slice(0, 2).join(", ") || "—")}</td>
               <td>${(lv.t_total_ms || 0).toFixed(1)}</td>
               <td>${escapeHtml(r.query_preview || "")}</td>
             </tr>`;
           }).join("")
-        : `<tr><td colspan="7" style="text-align:center;color:#64748b;">Chưa có log truy vấn nào.</td></tr>`;
+        : `<tr><td colspan="8" style="text-align:center;color:#64748b;">Chưa có log truy vấn nào.</td></tr>`;
+    }
+
+    function exportTracesCsv() {
+      const tel = (overviewData || {}).live_telemetry || {};
+      const rows = tel.recent_traces || [];
+      if (!rows.length) {
+        alert("Chưa có nhật ký Telemetry để xuất CSV.");
+        return;
+      }
+      const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const header = ["timestamp_utc", "session_id", "system_variant", "route_state", "context_source", "detected_visual_sku", "t_total_ms", "peak_vram_gb", "query_preview"];
+      const lines = [header.join(",")];
+      for (const r of rows) {
+        const lv = r.latency_vram || {};
+        lines.push([
+          escCsv(r.timestamp_utc),
+          escCsv(r.session_id),
+          escCsv(r.system_variant),
+          escCsv(r.route_state),
+          escCsv(r.context_source),
+          escCsv(r.detected_visual_sku),
+          escCsv(lv.t_total_ms || 0),
+          escCsv(lv.peak_vram_gb || 0),
+          escCsv(r.query_preview),
+        ].join(","));
+      }
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `telemetry-traces-${Date.now()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function zoomFig(url) {
@@ -1088,7 +1130,8 @@
       const q = document.getElementById("pgQuery").value.trim();
       const variant = document.getElementById("pgVariant").value;
       const imgFile = document.getElementById("pgImage").files[0];
-      if (!q && !imgFile) return;
+      const audFile = document.getElementById("pgAudio").files[0];
+      if (!q && !imgFile && !audFile) return;
       out.textContent = "Đang chạy chẩn đoán...";
       sum.innerHTML = "";
 
@@ -1097,6 +1140,7 @@
       form.append("system_variant", variant);
       form.append("session_id", "admin-lab");
       if (imgFile) form.append("image", imgFile);
+      if (audFile) form.append("audio", audFile);
 
       const res = await fetch("/api/v1/admin/playground", { method: "POST", body: form });
       if (res.status === 401) { doLogout("Phiên đăng nhập đã hết hạn."); return; }
@@ -1112,6 +1156,7 @@
         system_variant: d.system_variant,
         route_state: d.route_state,
         blur_score: d.blur_score,
+        stt: d.stt,
         vqe: d.vqe,
         latency_vram: d.latency_vram,
         citations: (d.citations || []).map(c => ({ rank: c.rank, doc_id: c.doc_id, sku: c.sku, rerank_score: c.rerank_score })),

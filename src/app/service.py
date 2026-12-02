@@ -62,6 +62,7 @@ class TelemetryStore:
             return {
                 "total_requests": 0,
                 "route_counts": {},
+                "context_source_counts": {},
                 "mean_latencies_ms": {
                     "t_router_ms": 0.0,
                     "t_vqe_ms": 0.0,
@@ -69,25 +70,34 @@ class TelemetryStore:
                     "t_gen_ms": 0.0,
                     "t_total_ms": 0.0,
                 },
+                "p50_total_ms": 0.0,
+                "p95_total_ms": 0.0,
                 "max_peak_vram_gb": 0.0,
                 "recent_traces": [],
             }
 
         route_counts: dict[str, int] = {}
+        source_counts: dict[str, int] = {}
         for ev in items:
             rs = str(ev.get("route_state") or "BASELINE")
             route_counts[rs] = route_counts.get(rs, 0) + 1
+            cs = str(ev.get("context_source") or "hybrid_rag")
+            source_counts[cs] = source_counts.get(cs, 0) + 1
 
         def _mean(key: str) -> float:
             vals = [float(ev.get("latency_vram", {}).get(key, 0.0)) for ev in items]
             return round(sum(vals) / float(n), 2)
 
+        totals_sorted = sorted(float(ev.get("latency_vram", {}).get("t_total_ms", 0.0)) for ev in items)
+        p50_idx = min(n - 1, int(0.50 * (n - 1)))
+        p95_idx = min(n - 1, int(0.95 * (n - 1)))
         peak_max = max(
             float(ev.get("latency_vram", {}).get("peak_vram_gb", 0.0)) for ev in items
         )
         return {
             "total_requests": n,
             "route_counts": route_counts,
+            "context_source_counts": source_counts,
             "mean_latencies_ms": {
                 "t_router_ms": _mean("t_router_ms"),
                 "t_vqe_ms": _mean("t_vqe_ms"),
@@ -95,6 +105,8 @@ class TelemetryStore:
                 "t_gen_ms": _mean("t_gen_ms"),
                 "t_total_ms": _mean("t_total_ms"),
             },
+            "p50_total_ms": round(totals_sorted[p50_idx], 2),
+            "p95_total_ms": round(totals_sorted[p95_idx], 2),
             "max_peak_vram_gb": round(peak_max, 4),
             "recent_traces": list(reversed(items[-25:])),
         }
@@ -369,6 +381,7 @@ class MultimodalAssistantService:
                 "test_split_counts": {"T1": 150, "T2": 150, "T3a": 50, "T3b": 50, "total": 400},
             },
             "live_telemetry": self.telemetry(),
+            "active_ram_sessions": len(self.list_public_sessions()),
             "corpus_manifest": self._load_json_safe("data/raw_specs/corpus_manifest.json"),
             "chunking_stats": self._load_json_safe("data/processed_chunks/chunking_stats.json"),
             "router_dataset_manifest": self._load_json_safe("data/train_val_router/router_dataset_manifest.json"),
@@ -393,6 +406,27 @@ class MultimodalAssistantService:
     def delete_public_session(self, session_id: str) -> bool:
         """Removes a single RAM-only conversation thread."""
         return self.advisor.memory.delete_session(session_id)
+
+    def clear_all_public_sessions(self) -> int:
+        """Clears all active RAM-only conversation threads and returns removed count."""
+        count = len(self.advisor.memory.list_sessions())
+        self.advisor.memory.clear_all_sessions()
+        return count
+
+    def get_catalog_item(self, identifier: str) -> dict[str, Any] | None:
+        """Looks up a single hardware datasheet & VND reference price by doc_id, SKU, or name."""
+        prod = self.advisor.catalog.lookup_item(identifier)
+        return prod.to_public_dict() if prod is not None else None
+
+    def search_catalog(
+        self,
+        query: str = "",
+        category: str | None = None,
+        limit: int = 12,
+    ) -> list[dict[str, Any]]:
+        """Searches the 1,650-product catalog for interactive inspection."""
+        items = self.advisor.catalog.search_items(query=query, category=category, limit=limit)
+        return [p.to_public_dict() for p in items]
 
     def public_chat(
         self,
@@ -419,10 +453,13 @@ class MultimodalAssistantService:
                 "doc_id": c.get("doc_id"),
                 "product_name": c.get("product_name"),
                 "sku": c.get("sku"),
+                "category": c.get("category"),
             }
             for c in full.get("citations", [])
         ]
-        return {
+        stt_obj = full.get("stt")
+        stt_transcript = str(stt_obj.get("normalized_text") or "") if isinstance(stt_obj, dict) and audio_bytes else ""
+        out_payload: dict[str, Any] = {
             "session_id": full["session_id"],
             "query_text": full["query_text"],
             "answer": full["answer"],
@@ -430,6 +467,53 @@ class MultimodalAssistantService:
             "suggestions": full.get("suggestions", []),
             "timestamp_utc": full["timestamp_utc"],
         }
+        if stt_transcript:
+            out_payload["stt_transcript"] = stt_transcript
+        return out_payload
+
+    def stream_public_chat(
+        self,
+        query_text: str = "",
+        image_bytes: bytes | None = None,
+        image_filename: str | None = None,
+        audio_bytes: bytes | None = None,
+        audio_filename: str | None = None,
+        session_id: str | None = None,
+    ) -> Any:
+        """Yields Server-Sent Event `(event_name, payload_dict)` pairs for progressive UI streaming."""
+        if audio_bytes:
+            yield ("status", {"stage": "stt", "message": "Đang nhận diện giọng nói tiếng Việt – Anh (PhoWhisper)..."})
+        elif image_bytes:
+            yield ("status", {"stage": "vqe", "message": "Đang phân tích ảnh linh kiện (VQE) & truy xuất Hybrid RAG..."})
+        else:
+            yield ("status", {"stage": "rag", "message": "Đang đối chiếu ngữ cảnh phiên & kho 1.650 linh kiện..."})
+
+        payload = self.public_chat(
+            query_text=query_text,
+            image_bytes=image_bytes,
+            image_filename=image_filename,
+            audio_bytes=audio_bytes,
+            audio_filename=audio_filename,
+            session_id=session_id,
+        )
+        ans = str(payload.get("answer") or "")
+        if ans:
+            yield ("status", {"stage": "gen", "message": "Đang xuất câu trả lời..."})
+            chunk_size = 42
+            pos = 0
+            n_len = len(ans)
+            while pos < n_len:
+                nxt = min(n_len, pos + chunk_size)
+                if nxt < n_len:
+                    nl = ans.find("\n", pos, nxt + 18)
+                    sp = ans.rfind(" ", pos + 12, min(n_len, nxt + 12))
+                    if nl != -1 and nl >= pos:
+                        nxt = nl + 1
+                    elif sp > pos:
+                        nxt = sp + 1
+                yield ("delta", {"text": ans[pos:nxt]})
+                pos = nxt
+        yield ("done", payload)
 
     def chat(
         self,
@@ -662,6 +746,8 @@ class MultimodalAssistantService:
 
     def close(self) -> None:
         self.advisor.memory.clear_all_sessions()
+        if hasattr(self.advisor.web_searcher, "clear_cache"):
+            self.advisor.web_searcher.clear_cache()
         with self._lock:
             for pipe in self._pipelines.values():
                 pipe.close()

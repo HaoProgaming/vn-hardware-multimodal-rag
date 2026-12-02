@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections import deque
 import hashlib
 import hmac
 from http.cookies import SimpleCookie
 import os
 import secrets
+import threading
 import time
 
 
@@ -14,10 +16,12 @@ DEFAULT_ADMIN_USERNAME = "admin"
 DEFAULT_ADMIN_PASSWORD = "HardwareRAG@2026"
 SESSION_TTL_SECONDS = 12 * 3600
 COOKIE_NAME = "vnhw_admin_session"
+MAX_FAILED_LOGINS_PER_WINDOW = 8
+LOGIN_RATE_WINDOW_SECONDS = 60
 
 
 class AdminAuthManager:
-    """PBKDF2 password verification + HMAC-SHA256 stateless session tokens."""
+    """PBKDF2 password verification + HMAC-SHA256 stateless tokens + brute-force rate limiting."""
 
     def __init__(
         self,
@@ -25,6 +29,8 @@ class AdminAuthManager:
         password: str | None = None,
         secret: str | None = None,
         ttl_seconds: int = SESSION_TTL_SECONDS,
+        max_failed_attempts: int = MAX_FAILED_LOGINS_PER_WINDOW,
+        rate_window_seconds: int = LOGIN_RATE_WINDOW_SECONDS,
     ) -> None:
         self.username = str(
             username if username is not None else os.environ.get("ADMIN_USERNAME", DEFAULT_ADMIN_USERNAME)
@@ -39,25 +45,69 @@ class AdminAuthManager:
         )
         self._secret = secret_str.encode("utf-8") if secret_str else secrets.token_bytes(32)
         self.ttl_seconds = int(ttl_seconds)
-        self._revoked_sigs: set[str] = set()
+        self.max_failed_attempts = int(max_failed_attempts)
+        self.rate_window_seconds = int(rate_window_seconds)
+        self._lock = threading.Lock()
+        self._revoked_sigs: dict[str, int] = {}
+        self._failed_attempts: dict[str, deque[float]] = {}
 
     @staticmethod
     def _hash_password(password: str, salt: bytes) -> bytes:
         return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
 
-    def authenticate_detailed(self, username: str, password: str) -> tuple[bool, str | None, str | None]:
-        """Verifies credentials and returns `(ok, error_code, vietnamese_message)`."""
+    def _prune_locked(self, now_ts: float) -> None:
+        now_i = int(now_ts)
+        expired = [sig for sig, exp in self._revoked_sigs.items() if exp < now_i]
+        for sig in expired:
+            self._revoked_sigs.pop(sig, None)
+        cutoff = now_ts - float(self.rate_window_seconds)
+        stale_ips = []
+        for ip, dq in self._failed_attempts.items():
+            while dq and dq[0] < cutoff:
+                dq.popleft()
+            if not dq:
+                stale_ips.append(ip)
+        for ip in stale_ips:
+            self._failed_attempts.pop(ip, None)
+
+    def authenticate_detailed(
+        self,
+        username: str,
+        password: str,
+        client_id: str = "global",
+    ) -> tuple[bool, str | None, str | None]:
+        """Verifies credentials with sliding-window brute-force protection."""
+        now_ts = time.time()
+        cid = (client_id or "global").strip()[:64]
+        with self._lock:
+            self._prune_locked(now_ts)
+            dq = self._failed_attempts.get(cid)
+            if dq and len(dq) >= self.max_failed_attempts:
+                wait_s = max(1, int(self.rate_window_seconds - (now_ts - dq[0])))
+                return (
+                    False,
+                    "TOO_MANY_ATTEMPTS",
+                    f"Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau {wait_s} giây.",
+                )
+
         clean_user = (username or "").strip()
         raw_pw = password or ""
         if not clean_user:
             return False, "EMPTY_USERNAME", "Vui lòng nhập tên tài khoản."
         if not raw_pw:
             return False, "EMPTY_PASSWORD", "Vui lòng nhập mật khẩu."
-        if not hmac.compare_digest(clean_user, self.username):
-            return False, "USER_NOT_FOUND", "Tài khoản không tồn tại trong hệ thống quản trị."
+        user_ok = hmac.compare_digest(clean_user, self.username)
         cand_hash = self._hash_password(raw_pw, self._salt)
-        if not hmac.compare_digest(cand_hash, self._pw_hash):
+        pw_ok = hmac.compare_digest(cand_hash, self._pw_hash)
+        if not user_ok or not pw_ok:
+            with self._lock:
+                self._failed_attempts.setdefault(cid, deque()).append(now_ts)
+            if not user_ok:
+                return False, "USER_NOT_FOUND", "Tài khoản không tồn tại trong hệ thống quản trị."
             return False, "INVALID_PASSWORD", "Mật khẩu không chính xác. Vui lòng kiểm tra và thử lại."
+
+        with self._lock:
+            self._failed_attempts.pop(cid, None)
         return True, None, None
 
     def verify_credentials(self, username: str, password: str) -> bool:
@@ -95,14 +145,16 @@ class AdminAuthManager:
         if len(parts) != 3:
             return None
         user, exp_str, sig = parts
-        if sig in self._revoked_sigs:
-            return None
         try:
             exp_ts = int(exp_str)
         except ValueError:
             return None
-        if exp_ts < int(time.time()):
+        now_i = int(time.time())
+        if exp_ts < now_i:
             return None
+        with self._lock:
+            if sig in self._revoked_sigs:
+                return None
         expected_sig = self._sign(f"{user}|{exp_str}")
         if not hmac.compare_digest(sig, expected_sig):
             return None
@@ -122,7 +174,13 @@ class AdminAuthManager:
         if token:
             parts = token.split("|")
             if len(parts) == 3:
-                self._revoked_sigs.add(parts[2])
+                try:
+                    exp_ts = int(parts[1])
+                except ValueError:
+                    exp_ts = int(time.time()) + self.ttl_seconds
+                with self._lock:
+                    self._prune_locked(time.time())
+                    self._revoked_sigs[parts[2]] = exp_ts
 
     def build_set_cookie_header(self, token: str) -> str:
         return f"{COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={self.ttl_seconds}"

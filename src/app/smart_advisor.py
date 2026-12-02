@@ -291,7 +291,7 @@ _BARE_GPU_NUM_RE = re.compile(
     re.IGNORECASE,
 )
 _CPU_SERIES_RE = re.compile(
-    r"\b((?:core\s+ultra\s+[3579]\s+\d{3}[a-z]{0,2}|core\s+i[3579][\-\s]*\d{4,5}[a-z]{0,2}|ryzen\s+[3579]\s+\d{4}(?:x3d|gt|xt|x|f|g)?|i[3579][\-\s]*\d{4,5}[a-z]{0,2}|\d{5}k[f]?|285k|265k[f]?|245k[f]?|14900k[f]?|14700k[f]?|14600k[f]?|14500|14400f?|13400f?|12490f?|12400f?|12100f?|5700x3d|5600gt?|5600x?|5500gt?|7500f|7600x?|7700x?|7800x3d|7950x3d|9950x3d|9900x3d|9800x3d|9950x|9900x|9700x|9600x?))\b",
+    r"\b((?:core\s+ultra\s+[3579]\s+\d{3}[a-z]{0,2}|core\s+i[3579][\-\s]*\d{4,5}[a-z]{0,2}|ryzen\s+(?:threadripper(?:\s+pro)?\s+\d{4}w?x|[3579]\s+\d{4}(?:x3d|gt|xt|x|f|g)?)|i[3579][\-\s]*\d{4,5}[a-z]{0,2}|\d{5}k[f]?|285k|265k[f]?|245k[f]?|14900k[f]?|14700k[f]?|14600k[f]?|14500|14400f?|13400f?|12490f?|12400f?|12100f?|5700x3d|5600gt?|5600x?|5500gt?|7500f|7600x?|7700x?|7800x3d|7950x3d|7995wx|7985wx|7975wx|7980x|7970x|7960x|9950x3d|9900x3d|9800x3d|9950x|9900x|9700x|9600x?))\b",
     re.IGNORECASE,
 )
 
@@ -370,8 +370,8 @@ _REFERENCE_CPUS: dict[str, dict[str, Any]] = {
         "strength": "Nhờ 96MB 3D V-Cache, chơi game cực mạnh ngay trên dàn AM4 + RAM DDR4 cũ.",
     },
 }
-_CHIPSET_RE = re.compile(r"\b([ZXBHA]\d{3}E?)[MI]?\b", re.IGNORECASE)
-_SOCKET_RE = re.compile(r"\b(LGA\s*1851|LGA\s*1700|LGA\s*1200|AM5|AM4)\b", re.IGNORECASE)
+_CHIPSET_RE = re.compile(r"\b([ZXBHA]\d{3}E?|TRX50|WRX90)[MI]?\b", re.IGNORECASE)
+_SOCKET_RE = re.compile(r"\b(LGA\s*1851|LGA\s*1700|LGA\s*1200|AM5|AM4|sTR5|sWRX9|SP5)\b", re.IGNORECASE)
 
 _OWNED_GPU_RE = re.compile(
     r"(?:dang\s+co|co\s+san|tui\s+co|toi\s+co|minh\s+co|em\s+co|san\s+con|tan\s+dung(?:\s+lai)?|da\s+co)\s+"
@@ -463,6 +463,7 @@ class CatalogProduct:
     chipset: str = ""
     platform: str = ""
     ram_type: str = ""
+    ram_support: str = ""
     capacity_gb: int = 0
     speed_mhz: int = 0
     form_factor: str = ""
@@ -488,6 +489,7 @@ class CatalogProduct:
     max_cooler_height_mm: int = 0
     supported_form_factors: set[str] = field(default_factory=set)
     supports_360_rad: bool = False
+    supports_420_rad: bool = False
 
     est_price_vnd: int = 0
 
@@ -506,7 +508,7 @@ class CatalogProduct:
                 bits.append(f"Dài {self.length_mm}mm")
             return " · ".join(bits) if bits else self.gpu_subvariant
         if cat == "CPU":
-            bits = [b for b in (self.socket, self.cores_threads, f"TDP {self.tdp_w}W" if self.tdp_w else "", self.ram_type) if b]
+            bits = [b for b in (self.socket, self.cores_threads, f"TDP {self.tdp_w}W" if self.tdp_w else "", self.ram_support or self.ram_type) if b]
             return " · ".join(bits)
         if cat == "Mainboard":
             bits = [b for b in (self.socket, self.chipset, self.form_factor, self.ram_type) if b]
@@ -530,10 +532,30 @@ class CatalogProduct:
             bits = [
                 f"GPU max {self.max_gpu_length_mm}mm" if self.max_gpu_length_mm else "",
                 f"Tản max {self.max_cooler_height_mm}mm" if self.max_cooler_height_mm else "",
-                "Hỗ trợ Rad 360mm" if self.supports_360_rad else "",
+                "Hỗ trợ Rad 420mm" if self.supports_420_rad else ("Hỗ trợ Rad 360mm" if self.supports_360_rad else ""),
             ]
             return " · ".join(b for b in bits if b)
         return self.sku
+
+    def to_public_dict(self) -> dict[str, Any]:
+        """Serializes datasheet & pricing details for the interactive Spec Sheet Inspector modal."""
+        build_prompt = (
+            f"Build bộ PC tối ưu với {self.gpu_series or self.product_name}"
+            if self.category == "GPU"
+            else f"Tư vấn cấu hình PC tương thích với {self.product_name}"
+        )
+        return {
+            "doc_id": self.doc_id,
+            "sku": self.sku,
+            "product_name": self.product_name,
+            "category": self.category,
+            "brand": self.brand,
+            "key_summary": self.key_summary(),
+            "est_price_vnd": self.est_price_vnd,
+            "est_price_formatted": format_vnd(self.est_price_vnd),
+            "specs": dict(self.specs),
+            "suggested_prompt": build_prompt,
+        }
 
 
 class HardwareCatalogIndex:
@@ -653,8 +675,10 @@ class HardwareCatalogIndex:
 
         elif cat == "CPU":
             m_sock = _SOCKET_RE.search(specs.get("Socket hỗ trợ", full_text))
-            prod.socket = m_sock.group(1).upper().replace(" ", "") if m_sock else ""
-            prod.platform = "amd" if "am" in prod.socket.lower() or "ryzen" in name_low else "intel"
+            prod.socket = m_sock.group(1).upper().replace(" ", "") if m_sock else (
+                "STR5" if "threadripper" in name_low else ("SP5" if "epyc" in name_low else "")
+            )
+            prod.platform = "amd" if ("am" in prod.socket.lower() or prod.socket in ("STR5", "SWRX9", "SP5") or "ryzen" in name_low or "threadripper" in name_low) else "intel"
             prod.cores_threads = specs.get("Số nhân / Số luồng", "")
             tdp_vals = [int(x) for x in re.findall(r"(\d{2,3})\s*w", specs.get("Công suất (PBP / MTP hoặc TDP)", ""), re.IGNORECASE)]
             prod.tdp_w = max(tdp_vals) if tdp_vals else 125
@@ -671,7 +695,7 @@ class HardwareCatalogIndex:
             prod.has_igpu = (not no_igpu) or any(
                 x in name_low for x in ("5600gt", "5600g", "5500gt", "4600g", "5300g", "3400g", "3200g", "radeon graphics")
             )
-            if any(k in name_low for k in ("ultra 9", "i9", "ryzen 9")):
+            if any(k in name_low for k in ("ultra 9", "i9", "ryzen 9", "threadripper")):
                 prod.tier_score = 3
             elif any(k in name_low for k in ("ultra 7", "i7", "ryzen 7")):
                 prod.tier_score = 2
@@ -681,10 +705,12 @@ class HardwareCatalogIndex:
         elif cat == "Mainboard":
             sc_line = specs.get("Socket & Chipset", full_text)
             m_sock = _SOCKET_RE.search(sc_line)
-            prod.socket = m_sock.group(1).upper().replace(" ", "") if m_sock else ""
-            prod.platform = "amd" if "am" in prod.socket.lower() else "intel"
             m_chip = _CHIPSET_RE.search(sc_line) or _CHIPSET_RE.search(name)
             prod.chipset = m_chip.group(1).upper() if m_chip else ""
+            prod.socket = m_sock.group(1).upper().replace(" ", "") if m_sock else (
+                "STR5" if prod.chipset in ("TRX50", "WRX90") or "trx50" in name_low else ""
+            )
+            prod.platform = "amd" if ("am" in prod.socket.lower() or prod.socket in ("STR5", "SWRX9", "SP5")) else "intel"
             ram_line = specs.get("Hỗ trợ RAM", "") + " " + specs.get("Cảnh báo tương thích RAM", "")
             prod.ram_type = "DDR4" if ("ddr4" in ram_line.lower() and "chỉ sử dụng thanh ram chuẩn ddr5" not in ram_line.lower()) else "DDR5"
             if "chỉ sử dụng thanh ram chuẩn ddr5" in text_low or "chỉ ddr5" in text_low:
@@ -697,7 +723,7 @@ class HardwareCatalogIndex:
                     prod.form_factor = ff
                     break
             prod.form_factor = prod.form_factor or "ATX"
-            if prod.chipset.startswith(("Z", "X")):
+            if prod.chipset.startswith(("Z", "X", "TRX", "WRX")):
                 prod.tier_score = 3
             elif prod.chipset.startswith("B"):
                 prod.tier_score = 2
@@ -741,10 +767,10 @@ class HardwareCatalogIndex:
             prod.seq_read = specs.get("Tốc độ Đọc / Ghi tuần tự", "")
 
         elif cat == "Cooling":
-            kind_line = specs.get("Loại tản nhiệt", name).lower()
+            kind_line = (specs.get("Loại tản nhiệt", "") + " " + name).lower()
             prod.is_aio = "aio" in kind_line or "nước" in kind_line or "liquid" in kind_line
-            m_rad = re.search(r"(360|280|240|120)\s*mm", kind_line)
-            prod.rad_size_mm = int(m_rad.group(1)) if m_rad else (360 if prod.is_aio else 0)
+            m_rad = re.search(r"\b(420|360|280|240|120)\s*(?:mm)?\b", kind_line)
+            prod.rad_size_mm = int(m_rad.group(1)) if (m_rad and prod.is_aio) else (360 if prod.is_aio else 0)
             sock_line = specs.get("Socket hỗ trợ", full_text)
             prod.cooler_sockets = {
                 s.upper().replace(" ", "") for s in _SOCKET_RE.findall(sock_line)
@@ -765,10 +791,50 @@ class HardwareCatalogIndex:
                     prod.supported_form_factors.add(ff)
             if not prod.supported_form_factors:
                 prod.supported_form_factors = {"ATX", "Micro-ATX", "Mini-ITX"}
-            prod.supports_360_rad = "360" in specs.get("Hỗ trợ Radiator tản nước", text_low)
+            rad_line = specs.get("Hỗ trợ Radiator tản nước", text_low)
+            prod.supports_420_rad = "420" in rad_line
+            prod.supports_360_rad = "360" in rad_line or prod.supports_420_rad
 
         prod.est_price_vnd = estimate_price_vnd(prod)
         return prod
+
+    def lookup_item(self, identifier: str) -> CatalogProduct | None:
+        """Finds a single catalog product by exact doc_id, SKU, or product_name."""
+        key = (identifier or "").strip()
+        if not key:
+            return None
+        if key in self.by_doc_id:
+            return self.by_doc_id[key]
+        if key.upper() in self.by_doc_id:
+            return self.by_doc_id[key.upper()]
+        if key.lower() in self.by_sku:
+            return self.by_sku[key.lower()]
+        key_fold = _fold(key)
+        for p in self.products:
+            if _fold(p.product_name) == key_fold:
+                return p
+        return None
+
+    def search_items(
+        self,
+        query: str = "",
+        category: str | None = None,
+        limit: int = 12,
+    ) -> list[CatalogProduct]:
+        """Searches catalog items by name/SKU/brand/category for interactive inspection."""
+        pool = self.by_category.get(category, self.products) if category else self.products
+        q_fold = _fold(query or "").strip()
+        if not q_fold:
+            return list(pool[: max(1, min(limit, 30))])
+        toks = [t for t in q_fold.split() if t]
+        scored: list[tuple[int, CatalogProduct]] = []
+        for p in pool:
+            hay = _fold(f"{p.product_name} {p.sku} {p.brand} {p.category}")
+            if all(t in hay for t in toks):
+                exact_bonus = 2 if q_fold in _fold(p.sku) or q_fold == _fold(p.product_name) else 0
+                scored.append((exact_bonus, p))
+        scored.sort(key=lambda item: (-item[0], item[1].est_price_vnd))
+        return [p for _, p in scored[: max(1, min(limit, 30))]]
 
     def find_by_series(
         self,
@@ -2304,12 +2370,14 @@ class SmartHardwareAdvisor:
             remaining_budget = 11_000_000
 
         # Select CPU
-        cpus = self.catalog.by_category.get("CPU", [])
+        all_cpus = self.catalog.by_category.get("CPU", [])
+        want_hedt = any(k in q_fold for k in ("threadripper", "trx50", "wrx90", "str5"))
+        cpus = all_cpus if want_hedt else ([c for c in all_cpus if c.socket not in ("STR5", "SWRX9", "SP5")] or all_cpus)
         chosen_cpu: CatalogProduct | None = None
         m_cpu = _CPU_SERIES_RE.search(query_text)
         if m_cpu:
             key = _fold(m_cpu.group(1)).replace("core ", "")
-            hits = [c for c in cpus if key in _fold(c.product_name)]
+            hits = [c for c in all_cpus if key in _fold(c.product_name)]
             if hits:
                 chosen_cpu = hits[0]
 
@@ -2506,13 +2574,14 @@ class SmartHardwareAdvisor:
         # Cooling matching CPU socket, TDP, and Case clearance
         coolers = self.catalog.by_category.get("Cooling", [])
         def _fit_coolers(target_case: CatalogProduct) -> list[CatalogProduct]:
+            max_rad = 420 if target_case.supports_420_rad else (360 if target_case.supports_360_rad else 240)
             res_c = [
                 cl
                 for cl in coolers
                 if (not cl.cooler_sockets or chosen_cpu.socket in cl.cooler_sockets)
                 and cl.cooler_tdp_w >= chosen_cpu.tdp_w
                 and (
-                    (cl.is_aio and (cl.rad_size_mm < 360 or target_case.supports_360_rad))
+                    (cl.is_aio and cl.rad_size_mm <= max_rad)
                     or (not cl.is_aio and cl.cooler_height_mm <= target_case.max_cooler_height_mm)
                 )
             ]

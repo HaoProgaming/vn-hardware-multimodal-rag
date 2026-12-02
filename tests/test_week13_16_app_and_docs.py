@@ -1244,5 +1244,158 @@ class TestScreenshotDdr5CritiqueAndModernBuilds(unittest.TestCase):
             svc.close()
 
 
+class TestModernStreamingCatalogSecurityAndFastApiParity(unittest.TestCase):
+    """Verifies SSE streaming, catalog inspector API, web TTL cache, sTR5/420mm parsing, auth rate-limit & FastAPI parity."""
+
+    def test_catalog_completeness_sse_streaming_security_and_fastapi_parity(self) -> None:
+        import urllib.error
+        import urllib.request
+        from src.app.auth import AdminAuthManager
+        from src.app.standalone_server import create_standalone_server
+        from src.app.web_search import LiveWebSearcher, WebSearchResult
+
+        # 1. AdminAuthManager brute-force rate limiter
+        auth_mgr = AdminAuthManager(username="admin", password="Secret@123", max_failed_attempts=3, rate_window_seconds=60)
+        for _ in range(3):
+            ok, code, _ = auth_mgr.authenticate_detailed("admin", "wrong", client_id="10.0.0.9")
+            self.assertFalse(ok)
+            self.assertEqual(code, "INVALID_PASSWORD")
+        ok4, code4, msg4 = auth_mgr.authenticate_detailed("admin", "Secret@123", client_id="10.0.0.9")
+        self.assertFalse(ok4)
+        self.assertEqual(code4, "TOO_MANY_ATTEMPTS")
+        self.assertIn("quá nhiều lần", msg4)
+        # Separate IP is unaffected
+        ok_other, _, _ = auth_mgr.authenticate_detailed("admin", "Secret@123", client_id="10.0.0.10")
+        self.assertTrue(ok_other)
+
+        # 2. LiveWebSearcher TTL cache avoids duplicate network calls & clears cleanly
+        ws = LiveWebSearcher(cache_ttl_s=300.0)
+        fetch_calls = 0
+
+        def _fake_fetch(_ep: str, _q: str):
+            nonlocal fetch_calls
+            fetch_calls += 1
+            return [WebSearchResult(title="RTX 5090 GearVN", url="https://gearvn.com/rtx-5090", snippet="75tr", domain="gearvn.com")]
+
+        ws._fetch_endpoint = _fake_fetch  # type: ignore[method-assign]
+        self.assertEqual(len(ws.search("RTX 5090")), 1)
+        self.assertEqual(len(ws.search("rtx 5090")), 1)
+        self.assertEqual(fetch_calls, 1)
+        ws.clear_cache()
+        self.assertEqual(len(ws.search("RTX 5090")), 1)
+        self.assertEqual(fetch_calls, 2)
+
+        # 3. Standalone HTTP server: 100% socket coverage, SSE stream, Catalog API, Security headers, bulk session clear
+        server, svc, _ = create_standalone_server(
+            host="127.0.0.1",
+            port=0,
+            mode="local_verify",
+            portal="all",
+            admin_username="admin",
+            admin_password="TestPass@2026",
+        )
+        svc.advisor.enable_web_search = False
+        try:
+            # All 1,650 CPUs and Mainboards must have non-empty sockets (including Threadripper sTR5 / TRX50)
+            for cpu_item in svc.advisor.catalog.by_category["CPU"]:
+                self.assertTrue(cpu_item.socket, f"CPU missing socket: {cpu_item.product_name}")
+            for mb_item in svc.advisor.catalog.by_category["Mainboard"]:
+                self.assertTrue(mb_item.socket, f"Mainboard missing socket: {mb_item.product_name}")
+            hedt_solve = svc.advisor._solve_pc_build("build workstation Threadripper 7980X TRX50")
+            self.assertEqual(hedt_solve["parts"]["CPU"].socket, "STR5")
+            self.assertEqual(hedt_solve["parts"]["Mainboard"].socket, "STR5")
+
+            # 420mm radiator parsed accurately as 420mm (not 360mm)
+            lf420 = [c for c in svc.advisor.catalog.by_category["Cooling"] if "420" in c.product_name]
+            if lf420:
+                self.assertEqual(lf420[0].rad_size_mm, 420)
+
+            th = threading.Thread(target=server.serve_forever, daemon=True)
+            th.start()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+
+            # Catalog search & single-item datasheet lookup + Security headers
+            with urllib.request.urlopen(f"{base}/api/v1/catalog?q=5090&limit=5", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                self.assertEqual(resp.headers.get("X-Frame-Options"), "SAMEORIGIN")
+                cat_list = json.loads(resp.read().decode("utf-8"))["items"]
+                self.assertGreaterEqual(len(cat_list), 1)
+                first_doc_id = cat_list[0]["doc_id"]
+
+            with urllib.request.urlopen(f"{base}/api/v1/catalog/{first_doc_id}", timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                item_detail = json.loads(resp.read().decode("utf-8"))["item"]
+                self.assertEqual(item_detail["doc_id"], first_doc_id)
+                self.assertIn("specs", item_detail)
+                self.assertIn("đ", item_detail["est_price_formatted"])
+
+            # Malformed JSON returns 400 cleanly without crashing
+            bad_req = urllib.request.Request(
+                f"{base}/api/v1/chat",
+                data=b"{broken-json",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as cm_bad:
+                urllib.request.urlopen(bad_req, timeout=10)
+            self.assertEqual(cm_bad.exception.code, 400)
+            cm_bad.exception.close()
+
+            # SSE streaming endpoint yields status -> delta -> done and stores session
+            sse_req = urllib.request.Request(
+                f"{base}/api/v1/chat/stream",
+                data=json.dumps({"query_text": "giá RTX 5090", "session_id": "sse-1"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(sse_req, timeout=15) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("text/event-stream", resp.headers.get("Content-Type", ""))
+                sse_raw = resp.read().decode("utf-8")
+                self.assertIn("event: status", sse_raw)
+                self.assertIn("event: delta", sse_raw)
+                self.assertIn("event: done", sse_raw)
+                self.assertIn("RTX 5090", sse_raw)
+
+            # Telemetry includes P50/P95 and context_source_counts
+            tel = svc.telemetry()
+            self.assertIn("p50_total_ms", tel)
+            self.assertIn("p95_total_ms", tel)
+            self.assertIn("context_source_counts", tel)
+
+            # Bulk session clear via DELETE /api/v1/sessions
+            del_all = urllib.request.Request(f"{base}/api/v1/sessions", method="DELETE")
+            with urllib.request.urlopen(del_all, timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertGreaterEqual(json.loads(resp.read().decode("utf-8"))["cleared"], 1)
+            self.assertEqual(svc.list_public_sessions(), [])
+        finally:
+            server.shutdown()
+            server.server_close()
+            svc.close()
+
+        # 4. FastAPI create_app() endpoint parity check
+        try:
+            from src.app.api import create_app
+
+            fapp = create_app(mode="local_verify")
+            try:
+                route_paths = {getattr(r, "path", "") for r in fapp.routes}
+                for expected_path in (
+                    "/api/v1/chat",
+                    "/api/v1/chat/stream",
+                    "/api/v1/sessions",
+                    "/api/v1/sessions/{session_id}",
+                    "/api/v1/catalog",
+                    "/api/v1/catalog/{item_id}",
+                ):
+                    self.assertIn(expected_path, route_paths)
+            finally:
+                fapp.state.service.close()
+        except ImportError:
+            pass
+
+
 if __name__ == "__main__":
     unittest.main()
