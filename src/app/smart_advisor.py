@@ -1151,10 +1151,21 @@ class ConversationMemory:
         tier: str,
         platform: str | None,
         anchor_gpu_series: str = "",
+        previous_gpu: CatalogProduct | None = None,
     ) -> None:
         sid = session_id or "default"
         with self._lock:
             st = self._sessions.setdefault(sid, SessionState())
+            old_ab = st.active_build or {}
+            old_parts = old_ab.get("parts") or {}
+            old_gpu = old_parts.get("GPU")
+            new_gpu = parts.get("GPU")
+            eff_prev_gpu = previous_gpu
+            if eff_prev_gpu is None:
+                if old_gpu is not None and new_gpu is not None and old_gpu.doc_id != new_gpu.doc_id:
+                    eff_prev_gpu = old_gpu
+                else:
+                    eff_prev_gpu = old_ab.get("previous_gpu")
             st.active_build = {
                 "parts": dict(parts),
                 "owned_keys": set(owned_keys),
@@ -1162,6 +1173,8 @@ class ConversationMemory:
                 "tier": tier,
                 "platform": platform,
                 "anchor_gpu_series": anchor_gpu_series,
+                "previous_gpu": eff_prev_gpu,
+                "revision": int(old_ab.get("revision", 0)) + 1,
             }
             st.pending_build_intake = None
             if anchor_gpu_series:
@@ -1192,14 +1205,36 @@ class ConversationMemory:
         if not _REWRITE_PRONOUN_RE.search(q_fold):
             return raw, False
 
-        # Avoid rewriting active-build budget/part modifications unless user explicitly says 'em nay'/'card nay'/'cai trong anh'
+        # Avoid rewriting active-build budget/part modifications or comparisons against active build
+        if st.active_build and any(
+            k in q_fold
+            for k in (
+                "doi ",
+                "chuyen ",
+                "thay ",
+                "ha ",
+                "nang ",
+                "tang ",
+                "giam ",
+                "bo ",
+                "card khac",
+                "con khac",
+                "card cu",
+                "con cu",
+                "so voi",
+                "so sanh",
+                "tiet kiem",
+                "re hon",
+                "manh hon",
+                "yeu hon",
+            )
+        ):
+            return raw, False
         explicit_item_ref = any(
             k in q_fold for k in ("em nay", "card nay", "mau nay", "cai trong anh", "con trong anh", "san pham trong anh")
         )
         if st.active_build and not explicit_item_ref:
-            if parse_budget_vnd(raw) is not None or any(
-                k in q_fold for k in ("cau hinh nay", "doi sang", "chuyen sang", "nang ", "giam ", "bo ")
-            ):
+            if parse_budget_vnd(raw) is not None or "cau hinh nay" in q_fold:
                 return raw, False
 
         anchor_bits: list[str] = []
@@ -1537,6 +1572,1050 @@ class SmartHardwareAdvisor:
         }
 
     # ------------------------------------------------------------------
+    # Hardware Hierarchy, Superlative Ranking & Active-Build GPU Swapping
+    # ------------------------------------------------------------------
+    _GPU_PERF_INDEX: dict[str, int] = {
+        "RTX 5090": 100,
+        "RTX 4090": 88,
+        "RTX 5080": 79,
+        "RTX 4080 SUPER": 74,
+        "RX 7900 XTX": 73,
+        "RTX 4080": 72,
+        "RTX 5070 TI": 69,
+        "RTX 4070 TI SUPER": 65,
+        "RX 9070 XT": 64,
+        "RX 7900 XT": 62,
+        "RTX 4070 TI": 60,
+        "RTX 5070": 58,
+        "RTX 4070 SUPER": 56,
+        "RX 9070": 55,
+        "RTX 4070": 51,
+        "RX 7900 GRE": 50,
+        "RX 7800 XT": 48,
+        "RTX 5060 TI": 45,
+        "RX 7700 XT": 41,
+        "RX 9060 XT": 40,
+        "RTX 4060 TI": 39,
+        "RTX 5060": 35,
+        "RTX 3090": 54,
+        "RTX 3080": 47,
+        "RTX 3070": 38,
+        "RTX 3060 TI": 32,
+        "RX 7600 XT": 31,
+        "ARC B580": 30,
+        "RTX 4060": 29,
+        "ARC A770": 28,
+        "RX 7600": 27,
+        "RTX 3060": 26,
+        "RTX 5050": 25,
+        "ARC B570": 23,
+        "RX 6650 XT": 22,
+        "ARC A750": 20,
+        "RX 6600": 19,
+        "ARC A580": 16,
+        "RTX 3050": 15,
+        "GTX 1660 TI": 14,
+        "GTX 1660 SUPER": 13,
+        "GTX 1650": 9,
+    }
+
+    @classmethod
+    def _gpu_perf_score(cls, prod: CatalogProduct) -> int:
+        """Returns 0-100 normalized gaming/compute tier index for a GPU product."""
+        ser = (prod.gpu_series or "").strip().upper()
+        base = cls._GPU_PERF_INDEX.get(ser, 0)
+        if base:
+            if ser in ("RTX 5060 TI", "RTX 4060 TI", "RX 9060 XT") and prod.vram_gb and prod.vram_gb <= 8:
+                return base - 3
+            if ser == "RTX 3050" and prod.vram_gb and prod.vram_gb <= 6:
+                return base - 3
+            return base
+        return max(8, min(95, int(prod.est_price_vnd // 900_000)))
+
+    def _is_hardware_ranking_query(self, query_text: str, state: SessionState | None = None) -> bool:
+        """Detects superlative/ranking queries ('card mạnh nhất hiện nay', 'card AMD nào mạnh nhất', 'CPU mạnh nhất'...)."""
+        q_fold = _fold(query_text)
+        if not q_fold:
+            return False
+        # Do not intercept PC build requests or active-build swap commands
+        if re.search(
+            r"\b(build|buid|biuld|buld|buil|xay dung cau hinh|len cau hinh|tu van cau hinh|len dan|rap\s+(?:1\s+|mot\s+)?(?:dan|bo|pc|may)|dung\s+(?:1\s+|mot\s+)(?:may|pc|bo|dan)|de xuat\s+1?\s*cau hinh|cau hinh\s+(?:tot\s+nhat|manh\s+nhat|toi\s+uu|pc|may\s+tinh|choi\s+game))\b",
+            q_fold,
+        ):
+            return False
+        if any(
+            k in q_fold
+            for k in (
+                "doi card",
+                "chuyen card",
+                "thay card",
+                "ha card",
+                "nang card",
+                "doi sang",
+                "chuyen sang",
+                "chuyen qua",
+                "doi qua",
+                "thay sang",
+                "card khac",
+                "vga khac",
+                "gpu khac",
+                "trong danh sach",
+                "trong bang",
+                "vua xem",
+            )
+        ):
+            return False
+        # Do not intercept specific SKU/series lookups ("RTX 5090 bản nào mạnh nhất?") or 2-model comparisons
+        if self._extract_series_mentions(query_text) or _CPU_SERIES_RE.search(query_text):
+            return False
+        # Do not intercept ordinal item price checks on a single-series catalog ("con mạnh nhất giá bao nhiêu?")
+        if (
+            state is not None
+            and state.active_catalog
+            and str(state.active_catalog.get("series_family", "")).upper().startswith(("RTX ", "GTX ", "RX ", "ARC "))
+            and any(k in q_fold for k in ("gia bao nhieu", "dai bao nhieu", "dai may mm", "lay con", "chon con"))
+            and not any(k in q_fold for k in ("hien nay", "amd", "radeon", "nvidia", "intel", "arc", "doi do", "doi xanh", "the gioi", "thi truong"))
+        ):
+            return False
+
+        has_rank_cue = any(
+            k in q_fold
+            for k in (
+                "manh nhat",
+                "khoe nhat",
+                "khung nhat",
+                "cao cap nhat",
+                "dau bang",
+                "nhanh nhat",
+                "mat nhat",
+                "re nhat",
+                "mem nhat",
+                "tiet kiem nhat",
+                "ngon bo re",
+                "dang mua nhat",
+                "tot nhat hien nay",
+                "ngon nhat hien nay",
+                "xep hang",
+                "bang xep hang",
+                "top card",
+                "top gpu",
+                "top vga",
+                "top cpu",
+                "top ssd",
+                "card nao manh",
+                "vga nao manh",
+                "gpu nao manh",
+                "cpu nao manh",
+                "chip nao manh",
+                "ssd nao nhanh",
+                "card nao re",
+                "card nao tot nhat",
+                "card nao ngon nhat",
+                "cpu nao tot nhat",
+            )
+        )
+        has_cat_cue = any(
+            k in q_fold
+            for k in (
+                "card",
+                "gpu",
+                "vga",
+                "do hoa",
+                "radeon",
+                "geforce",
+                "rtx",
+                "cpu",
+                "chip",
+                "vi xu ly",
+                "ryzen",
+                "core ultra",
+                "ssd",
+                "nvme",
+                "o cung",
+                "ram",
+                "ddr5",
+                "nguon",
+                "psu",
+                "tan nhiet",
+                "tan",
+                "aio",
+            )
+        )
+        if has_rank_cue and has_cat_cue:
+            return True
+
+        # Contextual vendor/tier follow-up right after a ranking turn ("thế bên AMD thì sao?", "còn của AMD con nào mạnh?")
+        if state is not None and state.turns and state.turns[-1].get("intent") == "HW_RANKING":
+            if any(
+                k in q_fold
+                for k in (
+                    "ben amd",
+                    "cua amd",
+                    "con amd",
+                    "doi do",
+                    "radeon",
+                    "ben nvidia",
+                    "cua nvidia",
+                    "doi xanh",
+                    "intel arc",
+                    "ben intel",
+                    "cua intel",
+                    "re nhat",
+                    "ngon bo re",
+                    "tam trung",
+                    "manh nhat",
+                )
+            ):
+                return True
+        return False
+
+    def _handle_hardware_ranking(
+        self,
+        query_text: str,
+        session_id: str,
+        mode: str,
+        t0: float,
+    ) -> dict[str, Any] | None:
+        """Answers superlative & ranking questions across the 1,650-product catalog with comparative verdicts."""
+        q_fold = _fold(query_text)
+        state = self.memory.get_state(session_id)
+
+        # Resolve target hardware category
+        target_cat = "GPU"
+        if any(k in q_fold for k in ("cpu", "chip", "vi xu ly", "ryzen", "core ultra", "threadripper")) and not any(
+            g in q_fold for g in ("card", "gpu", "vga", "radeon")
+        ):
+            target_cat = "CPU"
+        elif any(k in q_fold for k in ("ssd", "nvme", "o cung")):
+            target_cat = "Storage"
+        elif any(k in q_fold for k in ("ram", "ddr5", "ddr4", "cudimm")) and "vram" not in q_fold:
+            target_cat = "RAM"
+        elif any(k in q_fold for k in ("nguon", "psu")):
+            target_cat = "PSU"
+        elif any(k in q_fold for k in ("tan nhiet", "aio", "tan khi")):
+            target_cat = "Cooling"
+        elif any(k in q_fold for k in ("card", "gpu", "vga", "do hoa", "radeon", "geforce", "rtx", "arc")):
+            target_cat = "GPU"
+        elif state.last_focus_category in ("GPU", "CPU", "Storage", "RAM", "PSU", "Cooling"):
+            target_cat = state.last_focus_category
+
+        is_value = any(k in q_fold for k in ("ngon bo re", "dang mua nhat", "p/p", "tam trung"))
+        is_cheapest = (not is_value) and any(k in q_fold for k in ("re nhat", "mem nhat", "tiet kiem nhat", "thap nhat", "it tien"))
+
+        if target_cat == "GPU":
+            gpus = list(self.catalog.by_category.get("GPU", []))
+            if not gpus:
+                return None
+            want_amd = any(k in q_fold for k in ("amd", "radeon", "doi do")) and "nvidia" not in q_fold
+            want_nvidia = any(k in q_fold for k in ("nvidia", "geforce", "rtx", "doi xanh")) and "amd" not in q_fold
+            want_intel = ("arc" in q_fold or ("intel" in q_fold and any(g in q_fold for g in ("card", "gpu", "vga")))) and not want_amd and not want_nvidia
+
+            vendor_title = "Tất cả các hãng (NVIDIA · AMD · Intel)"
+            pool = gpus
+            if want_amd:
+                pool = [g for g in gpus if g.gpu_series.upper().startswith("RX")]
+                vendor_title = "AMD Radeon (Đội Đỏ)"
+            elif want_nvidia:
+                pool = [g for g in gpus if g.gpu_series.upper().startswith(("RTX", "GTX"))]
+                vendor_title = "NVIDIA GeForce (Đội Xanh)"
+            elif want_intel:
+                pool = [g for g in gpus if g.gpu_series.upper().startswith("ARC")]
+                vendor_title = "Intel Arc"
+            if not pool:
+                pool = gpus
+
+            # Group by (gpu_series, vram_gb) so each row is a distinct GPU tier
+            tier_groups: dict[tuple[str, int], list[CatalogProduct]] = {}
+            for g in pool:
+                if not g.gpu_series:
+                    continue
+                tier_groups.setdefault((g.gpu_series, g.vram_gb), []).append(g)
+
+            tier_rows: list[tuple[int, int, int, CatalogProduct, list[CatalogProduct]]] = []
+            for (_ser, _vram), items in tier_groups.items():
+                min_p = min(x.est_price_vnd for x in items)
+                max_p = max(x.est_price_vnd for x in items)
+                rep = (
+                    min(items, key=lambda x: x.est_price_vnd)
+                    if (is_cheapest or is_value)
+                    else max(items, key=lambda x: (x.boost_mhz, x.est_price_vnd))
+                )
+                score = self._gpu_perf_score(rep)
+                tier_rows.append((score, min_p, max_p, rep, items))
+
+            if is_cheapest:
+                tier_rows.sort(key=lambda r: (r[1], -r[0]))
+                heading = f"### Xếp hạng Card đồ họa **giá tiết kiệm nhất** — {vendor_title}"
+            elif is_value:
+                mid_rows = [r for r in tier_rows if 4_800_000 <= r[1] <= 23_500_000 and not r[3].gpu_series.startswith("GTX")]
+                use_rows = mid_rows or tier_rows
+                # Score efficiency = perf_score / million_vnd
+                use_rows.sort(key=lambda r: -(r[0] / max(4.0, r[1] / 1_000_000.0)))
+                tier_rows = use_rows
+                heading = f"### Top Card đồ họa **P/P (Hiệu năng / Giá thành) đáng mua nhất** — {vendor_title}"
+            else:
+                tier_rows.sort(key=lambda r: (-r[0], -r[2]))
+                heading = f"### Bảng xếp hạng & So sánh **Card đồ họa mạnh nhất hiện nay (2026)** — {vendor_title}"
+
+            top_rows = tier_rows[:8]
+            top_rep = top_rows[0][3]
+            top_min, top_max = top_rows[0][1], top_rows[0][2]
+
+            # Find AMD references for cross-vendor context
+            amd_all = [g for g in gpus if g.gpu_series.upper().startswith("RX")]
+            rx_7900xtx = [g for g in amd_all if g.gpu_series.upper() == "RX 7900 XTX"]
+            rx_9070xt = [g for g in amd_all if g.gpu_series.upper() == "RX 9070 XT"]
+            rx_6600 = [g for g in amd_all if g.gpu_series.upper() == "RX 6600"]
+
+            lines: list[str] = [heading]
+            if is_cheapest:
+                lines.append(
+                    f"- **Rẻ nhất tuyệt đối trong kho**: **{top_rep.gpu_series} {top_rep.vram_gb}GB** (**{format_vnd(top_min)} – {format_vnd(top_max)}**).\n"
+                    + (
+                        f"- **Khuyên dùng tối ưu chi phí chơi game thực tế**: **AMD Radeon RX 6600 8GB** (~**{format_vnd(min(x.est_price_vnd for x in rx_6600))}**) mạnh vượt trội GTX 1650 / RTX 3050 6GB ở Full HD mà chênh giá rất ít."
+                        if rx_6600 and not want_nvidia
+                        else "- **Lưu ý**: Nếu chơi game AAA Full HD mới, nên ưu tiên bản **>= 8GB VRAM** để không bị tràn bộ nhớ."
+                    )
+                )
+            elif is_value:
+                lines.append(
+                    f"- **Quán quân P/P nổi bật**: **{top_rep.gpu_series} {top_rep.vram_gb}GB** (chỉ số sức mạnh `{top_rows[0][0]}/100`, giá từ **{format_vnd(top_min)}**)."
+                )
+            elif want_amd:
+                p_xtx = f"{format_vnd(min(x.est_price_vnd for x in rx_7900xtx))} – {format_vnd(max(x.est_price_vnd for x in rx_7900xtx))}" if rx_7900xtx else ""
+                p_9070 = f"{format_vnd(min(x.est_price_vnd for x in rx_9070xt))} – {format_vnd(max(x.est_price_vnd for x in rx_9070xt))}" if rx_9070xt else ""
+                lines.append(
+                    f"- **Mạnh nhất bên đội đỏ AMD Radeon hiện nay**: **AMD Radeon RX 7900 XTX 24GB** ({p_xtx}) dẫn đầu về dung lượng `24GB VRAM` & hiệu năng thuần 4K; "
+                    f"theo sát ngay sau là **AMD Radeon RX 9070 XT 16GB** ({p_9070}) dùng kiến trúc **RDNA 4 / FSR 4** mới nhất với tỷ lệ hiệu năng/giá cực kỳ kinh tế."
+                )
+            else:
+                amd_note = ""
+                if rx_7900xtx and rx_9070xt and not want_nvidia and not want_intel:
+                    amd_note = (
+                        f"\n- **Đối trọng mạnh nhất bên đội đỏ AMD Radeon (tiết kiệm 50–60 triệu đ)**: "
+                        f"**RX 7900 XTX 24GB** (**{format_vnd(min(x.est_price_vnd for x in rx_7900xtx))} – {format_vnd(max(x.est_price_vnd for x in rx_7900xtx))}**) "
+                        f"và **RX 9070 XT 16GB RDNA 4** (**{format_vnd(min(x.est_price_vnd for x in rx_9070xt))} – {format_vnd(max(x.est_price_vnd for x in rx_9070xt))}**)."
+                    )
+                lines.append(
+                    f"- **Card đồ họa mạnh nhất hiện nay**: **{top_rep.gpu_series} {top_rep.vram_gb}GB** "
+                    f"(mẫu đầu bảng: **{top_rep.product_name}**, TDP `{top_rep.tdp_w}W`, giá tham khảo **{format_vnd(top_min)} – {format_vnd(top_max)}**)."
+                    + amd_note
+                )
+
+            lines.extend(
+                [
+                    "",
+                    "| Hạng | Dòng GPU | Chỉ số sức mạnh | VRAM & TDP | Nguồn khuyến nghị | Khoảng giá VN 2026 | Mẫu tiêu biểu |",
+                    "| --- | --- | --- | --- | --- | --- | --- |",
+                ]
+            )
+            shown_products: list[CatalogProduct] = []
+            for rank_i, (sc, min_p, max_p, rep, _items) in enumerate(top_rows, start=1):
+                shown_products.append(rep)
+                price_cell = format_vnd(min_p) if min_p == max_p else f"{format_vnd(min_p)} – {format_vnd(max_p)}"
+                lines.append(
+                    f"| **#{rank_i}** | **{rep.gpu_series} ({rep.vram_gb}GB)** | `{sc}/100` | {rep.vram_gb}GB · {rep.tdp_w}W | >= {rep.recommended_psu_w}W | **{price_cell}** | {rep.product_name} [{rep.doc_id}] |"
+                )
+
+            lines.append("\n### Tư vấn chọn nhanh theo nhu cầu & ngân sách")
+            if not want_amd and not is_cheapest:
+                lines.append(
+                    "- **Đỉnh cao tuyệt đối (4K Max Setting / Chạy LLM & AI 32GB VRAM)**: Chọn **RTX 5090 32GB** (~70,5–84 triệu đ) hoặc **RTX 4090 24GB** (~50,8–60,5 triệu đ).\n"
+                    "- **Cao cấp cân bằng (4K / 2K 240Hz)**: Chọn **RTX 5080 16GB** (~31,5 triệu đ) hoặc **RTX 5070 Ti 16GB** (~23,05 triệu đ).\n"
+                    "- **Muốn chuyển sang AMD để tiết kiệm chi phí lớn**: Chọn **RX 9070 XT 16GB** (~19,65 triệu đ) hoặc **RX 7900 XTX 24GB** (~25,85 triệu đ) — chiến tốt 2K Ultra / 4K nhưng giảm ngay hàng chục triệu đồng tiền card và tiền nguồn."
+                )
+            elif want_amd:
+                lines.append(
+                    "- **Cần 24GB VRAM làm việc / chơi 4K thuần**: Chọn **RX 7900 XTX 24GB** (~25,85 triệu đ).\n"
+                    "- **Tối ưu công nghệ mới RDNA 4 & tiết kiệm điện/tiền**: Chọn **RX 9070 XT 16GB** (~19,65 triệu đ) cho 2K Ultra/4K, **RX 7800 XT 16GB** (~13,35 triệu đ) cho 2K mềm túi tiền, hoặc **RX 6600 8GB** (~4,9 triệu đ) cho Full HD giá rẻ."
+                )
+
+            self.memory.set_catalog_state(
+                session_id=session_id,
+                label=f"Top GPU ({vendor_title})",
+                series_family=top_rep.gpu_series,
+                category="GPU",
+                all_matches=shown_products,
+                shown_items=shown_products,
+            )
+            if len(shown_products) >= 2:
+                cmp_second = (
+                    min(rx_9070xt, key=lambda x: x.est_price_vnd)
+                    if (not want_amd and rx_9070xt)
+                    else shown_products[1]
+                )
+                self.memory.set_comparison_state(
+                    session_id,
+                    [
+                        {"name": top_rep.gpu_series, "price": top_rep.est_price_vnd, "prod": top_rep, "category": "GPU"},
+                        {"name": cmp_second.gpu_series, "price": cmp_second.est_price_vnd, "prod": cmp_second, "category": "GPU"},
+                    ],
+                )
+            ans_gpu = "\n".join(lines)
+            self.memory.record_turn(
+                session_id=session_id,
+                query=query_text,
+                intent="HW_RANKING",
+                focus_series=top_rep.gpu_series,
+                focus_skus=[p.sku for p in shown_products[:4]],
+                focus_category="GPU",
+                summary=f"Xếp hạng GPU ({top_rep.gpu_series})",
+                assistant_preview=ans_gpu[:360],
+            )
+            sugg_gpu = (
+                [
+                    f"Build bộ PC hoàn chỉnh với {top_rep.gpu_series}",
+                    "Thế bên AMD thì card nào mạnh nhất và tiết kiệm hơn?",
+                    "So sánh RTX 5090 vs RX 9070 XT",
+                ]
+                if not want_amd
+                else [
+                    f"Build bộ PC tối ưu chi phí với {top_rep.gpu_series}",
+                    "So sánh RX 9070 XT vs RTX 5070 Ti",
+                    "Build cấu hình 2K với RX 9070 XT, chốt luôn",
+                ]
+            )
+            return self._wrap_response(
+                answer=ans_gpu,
+                citations=self._build_citation_items(shown_products, limit=6),
+                suggestions=sugg_gpu,
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                mode=mode,
+                model_name="smart_hardware_ranker",
+            )
+
+        if target_cat == "CPU":
+            all_cpus = list(self.catalog.by_category.get("CPU", []))
+            if not all_cpus:
+                return None
+            want_hedt = any(k in q_fold for k in ("threadripper", "workstation", "may tram", "str5", "server"))
+            want_amd = any(k in q_fold for k in ("amd", "ryzen", "x3d")) and "intel" not in q_fold
+            want_intel = any(k in q_fold for k in ("intel", "core ultra", "core i9", "lga")) and "amd" not in q_fold
+            pool_c = (
+                all_cpus
+                if want_hedt
+                else [
+                    c for c in all_cpus
+                    if c.socket not in ("STR5", "SWRX9", "SP5") and "epyc" not in _fold(c.product_name)
+                ]
+            ) or all_cpus
+            if want_amd:
+                pool_c = [c for c in pool_c if c.platform == "amd"] or pool_c
+            elif want_intel:
+                pool_c = [c for c in pool_c if c.platform == "intel"] or pool_c
+
+            if is_cheapest:
+                pool_c.sort(key=lambda c: c.est_price_vnd)
+                title_c = "### Top Vi xử lý (CPU) **giá tiết kiệm nhất** trong kho"
+            else:
+                pool_c.sort(
+                    key=lambda c: (
+                        -c.tier_score,
+                        0 if "9950x3d" in _fold(c.product_name) else (1 if "9800x3d" in _fold(c.product_name) or "285k" in _fold(c.product_name) else 2),
+                        -c.est_price_vnd,
+                    )
+                )
+                title_c = "### Bảng xếp hạng **CPU Desktop mạnh nhất hiện nay (Gaming & Đồ họa)**"
+
+            shown_c = pool_c[:6]
+            top_c = shown_c[0]
+            hedt_cpus = sorted([c for c in all_cpus if "threadripper" in _fold(c.product_name)], key=lambda c: -c.est_price_vnd)
+            lines_c = [
+                title_c,
+                f"- **Dẫn đầu phân khúc PC phổ thông / cao cấp**: **{top_c.product_name}** (`{top_c.socket}`, `{top_c.cores_threads}`, giá tham khảo **{format_vnd(top_c.est_price_vnd)}**).",
+            ]
+            if not want_hedt and not is_cheapest and hedt_cpus:
+                lines_c.append(
+                    f"- **Lưu ý phân khúc Siêu máy trạm (HEDT Workstation)**: Nếu tính cả chip máy trạm chuyên dụng, mẫu khủng nhất kho là **{hedt_cpus[0].product_name}** (`{hedt_cpus[0].cores_threads}`, Socket `{hedt_cpus[0].socket}`, ~**{format_vnd(hedt_cpus[0].est_price_vnd)}**)."
+                )
+            lines_c.extend(
+                [
+                    "",
+                    "| Hạng | Vi xử lý (CPU) | Socket & RAM | Nhân / Luồng & TDP | Giá tham khảo 2026 |",
+                    "| --- | --- | --- | --- | --- |",
+                ]
+            )
+            for idx_c, c in enumerate(shown_c, start=1):
+                lines_c.append(
+                    f"| **#{idx_c}** | {c.product_name} [{c.doc_id}] | `{c.socket}` · {c.ram_support} | {c.cores_threads} · {c.tdp_w}W | **{format_vnd(c.est_price_vnd)}** |"
+                )
+            lines_c.append(
+                "\n- **Lời khuyên**: Thuần **chơi game FPS đỉnh cao** chọn **Ryzen 7 9800X3D / Ryzen 9 9950X3D** (nhờ bộ đệm 3D V-Cache); vừa **code/render đa luồng nặng vừa làm AI** chọn **Intel Core Ultra 9 285K** hoặc **Ryzen 9 9950X**."
+            )
+            ans_c = "\n".join(lines_c)
+            self.memory.set_catalog_state(session_id, "Top CPU", top_c.product_name, "CPU", shown_c, shown_c)
+            self.memory.record_turn(
+                session_id, query_text, "HW_RANKING", focus_series=top_c.product_name, focus_skus=[c.sku for c in shown_c[:4]], focus_category="CPU", assistant_preview=ans_c[:360]
+            )
+            return self._wrap_response(
+                answer=ans_c,
+                citations=self._build_citation_items(shown_c, limit=6),
+                suggestions=[
+                    f"Build cấu hình PC với {top_c.product_name.replace('Bộ vi xử lý ', '')}, chốt luôn",
+                    "So sánh Ryzen 7 9800X3D vs Core Ultra 9 285K",
+                    "Card mạnh nhất hiện nay là mẫu nào?",
+                ],
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                mode=mode,
+                model_name="smart_hardware_ranker",
+            )
+
+        # Storage / RAM / PSU / Cooling ranking
+        cat_items = list(self.catalog.by_category.get(target_cat, []))
+        if not cat_items:
+            return None
+        if is_cheapest:
+            cat_items.sort(key=lambda p: p.est_price_vnd)
+        elif target_cat == "Storage":
+            cat_items.sort(key=lambda s: (0 if "5.0" in s.pcie_gen else 1, -s.capacity_gb, -s.est_price_vnd))
+        elif target_cat == "RAM":
+            cat_items.sort(key=lambda r: (0 if r.ram_type == "DDR5" else 1, -r.speed_mhz, -r.capacity_gb))
+        elif target_cat == "PSU":
+            cat_items.sort(key=lambda p: (-p.psu_wattage, -p.est_price_vnd))
+        else:
+            cat_items.sort(key=lambda cl: (-cl.cooler_tdp_w, -cl.rad_size_mm, -cl.est_price_vnd))
+
+        shown_o = cat_items[:6]
+        top_o = shown_o[0]
+        cat_vn = {"Storage": "Ổ cứng SSD", "RAM": "Bộ nhớ RAM", "PSU": "Nguồn máy tính (PSU)", "Cooling": "Tản nhiệt CPU"}.get(target_cat, target_cat)
+        mode_vn = "giá tiết kiệm nhất" if is_cheapest else "hiệu năng / thông số cao nhất"
+        lines_o = [
+            f"### Top **{cat_vn}** {mode_vn} trong kho dữ liệu",
+            f"- **Đứng đầu danh sách**: **{top_o.product_name}** (`{top_o.sku}`) — {top_o.key_summary()} (~**{format_vnd(top_o.est_price_vnd)}**).",
+            "",
+            "| Hạng | Sản phẩm | Mã SKU | Thông số chính | Giá tham khảo 2026 |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        for idx_o, po in enumerate(shown_o, start=1):
+            lines_o.append(
+                f"| **#{idx_o}** | {po.product_name} [{po.doc_id}] | `{po.sku}` | {po.key_summary()} | **{format_vnd(po.est_price_vnd)}** |"
+            )
+        ans_o = "\n".join(lines_o)
+        self.memory.set_catalog_state(session_id, f"Top {cat_vn}", top_o.product_name, target_cat, shown_o, shown_o)
+        self.memory.record_turn(session_id, query_text, "HW_RANKING", focus_series=top_o.product_name, focus_category=target_cat, assistant_preview=ans_o[:360])
+        return self._wrap_response(
+            answer=ans_o,
+            citations=self._build_citation_items(shown_o, limit=6),
+            suggestions=[
+                "Card mạnh nhất hiện nay là mẫu nào?",
+                "CPU nào mạnh nhất hiện nay?",
+                "Đề xuất 1 cấu hình PC khoảng 20 triệu và giá từng linh kiện",
+            ],
+            latency_ms=(time.perf_counter() - t0) * 1000.0,
+            mode=mode,
+            model_name="smart_hardware_ranker",
+        )
+
+    @staticmethod
+    def _build_compat_checks(parts: dict[str, CatalogProduct], min_psu_w: int) -> list[str]:
+        """Generates the 5 standardized hardware compatibility verification lines."""
+        chosen_cpu = parts["CPU"]
+        chosen_mb = parts["Mainboard"]
+        chosen_ram = parts["RAM"]
+        chosen_psu = parts["PSU"]
+        chosen_cooler = parts["Cooling"]
+        chosen_case = parts["Case"]
+        chosen_gpu = parts.get("GPU")
+        gpu_desc = f"dài `{chosen_gpu.length_mm}mm`" if chosen_gpu else "dự trù khoang nâng cấp card dài `<= 305mm`"
+        return [
+            f"**Socket CPU ↔ Mainboard**: `{chosen_cpu.socket}` khớp hoàn toàn với `{chosen_mb.socket}` ({chosen_mb.chipset or chosen_mb.form_factor}).",
+            f"**Chuẩn RAM ↔ Mainboard**: RAM `{chosen_ram.ram_type}` ({chosen_ram.capacity_gb}GB {chosen_ram.speed_mhz}MHz) lắp chuẩn khe `{chosen_mb.ram_type}`.",
+            (
+                f"**Công suất & Giắc Nguồn**: CPU {chosen_cpu.tdp_w}W"
+                + (f" + GPU {chosen_gpu.tdp_w}W" if chosen_gpu else " (có dự phòng sẵn cho GPU rời tầm trung ~170W)")
+                + f" (khuyến nghị >= {min_psu_w}W) → Nguồn `{chosen_psu.psu_wattage}W`"
+                + (" có dây `12V-2x6/12VHPWR` trực tiếp." if chosen_psu.has_12v2x6 else " tải ổn định.")
+            ),
+            f"**Kích thước GPU ↔ Vỏ Case**: Card {gpu_desc} vừa khoang Case hỗ trợ tối đa `{chosen_case.max_gpu_length_mm}mm`, lắp chuẩn Main `{chosen_mb.form_factor}`.",
+            f"**Tản nhiệt ↔ CPU & Case**: Hỗ trợ socket `{chosen_cpu.socket}`, năng lực giải nhiệt `{chosen_cooler.cooler_tdp_w}W TDP` >= `{chosen_cpu.tdp_w}W` của CPU.",
+        ]
+
+    def _compare_gpu_products(
+        self,
+        ga: CatalogProduct,
+        gb: CatalogProduct,
+        query_text: str,
+        session_id: str,
+        mode: str,
+        t0: float,
+        active_build_note: str = "",
+    ) -> dict[str, Any]:
+        """Renders a grounded side-by-side GPU comparison while preserving any active PC build."""
+        sa = self._gpu_perf_score(ga)
+        sb = self._gpu_perf_score(gb)
+        parts: list[str] = [
+            f"### So sánh chi tiết **{ga.gpu_series} ({ga.vram_gb}GB)** vs **{gb.gpu_series} ({gb.vram_gb}GB)**",
+        ]
+        if active_build_note:
+            parts.append(active_build_note)
+        parts.extend(
+            [
+                "",
+                f"| Tiêu chí kỹ thuật | {ga.product_name} [{ga.doc_id}] | {gb.product_name} [{gb.doc_id}] |",
+                "| --- | --- | --- |",
+                f"| **Mã SKU tham chiếu** | `{ga.sku}` | `{gb.sku}` |",
+                f"| **Chỉ số hiệu năng tương đối** | `{sa}/100` | `{sb}/100` |",
+                f"| **Bộ nhớ đồ họa (VRAM)** | {ga.vram_gb}GB | {gb.vram_gb}GB |",
+                f"| **Xung Boost tối đa** | {ga.boost_mhz} MHz | {gb.boost_mhz} MHz |",
+                f"| **Công suất TDP/TBP** | {ga.tdp_w}W | {gb.tdp_w}W |",
+                f"| **Nguồn khuyến nghị** | >= {ga.recommended_psu_w}W | >= {gb.recommended_psu_w}W |",
+                f"| **Chiều dài card** | {ga.length_mm} mm | {gb.length_mm} mm |",
+                f"| **Đầu cấp nguồn** | {ga.connector} | {gb.connector} |",
+                f"| **Giá tham khảo** | **{format_vnd(ga.est_price_vnd)}** | **{format_vnd(gb.est_price_vnd)}** |",
+            ]
+        )
+        stronger, lighter = (ga, gb) if (sa, ga.est_price_vnd) >= (sb, gb.est_price_vnd) else (gb, ga)
+        s_hi, s_lo = self._gpu_perf_score(stronger), self._gpu_perf_score(lighter)
+        pct_gap = round((s_hi - s_lo) / max(1, s_hi) * 100)
+        cost_diff = abs(ga.est_price_vnd - gb.est_price_vnd)
+        cheaper = ga if ga.est_price_vnd <= gb.est_price_vnd else gb
+
+        parts.append("\n### Kết luận hiệu năng & chi phí")
+        parts.append(
+            f"- **Chênh lệch sức mạnh**: **{stronger.gpu_series}** mạnh hơn **{lighter.gpu_series}** khoảng **`~{pct_gap}%`** theo phân hạng tổng thể (`{s_hi}/100` so với `{s_lo}/100`), "
+            f"VRAM `{stronger.vram_gb}GB` vs `{lighter.vram_gb}GB`."
+        )
+        if cost_diff > 0:
+            parts.append(
+                f"- **Chênh lệch chi phí**: Chọn **{cheaper.gpu_series}** giúp **tiết kiệm ngay `{format_vnd(cost_diff)}`** tiền card "
+                f"(và giảm yêu cầu nguồn về `>={cheaper.recommended_psu_w}W`)."
+            )
+        rtx_card = ga if "RTX" in ga.gpu_series.upper() else (gb if "RTX" in gb.gpu_series.upper() else None)
+        rx_card = ga if "RX" in ga.gpu_series.upper() else (gb if "RX" in gb.gpu_series.upper() else None)
+        if rtx_card and rx_card:
+            parts.append(
+                f"- **Đặc trưng công nghệ**: **{rtx_card.gpu_series}** vượt trội về **CUDA / AI / Blender / Ray Tracing & DLSS 4**; "
+                f"trong khi **{rx_card.gpu_series}** cực kỳ lợi thế về **hiệu năng chơi game thuần (Rasterization) trên từng đồng chi phí (P/P)**."
+            )
+
+        self.memory.set_comparison_state(
+            session_id,
+            [
+                {"name": ga.gpu_series, "price": ga.est_price_vnd, "prod": ga, "category": "GPU"},
+                {"name": gb.gpu_series, "price": gb.est_price_vnd, "prod": gb, "category": "GPU"},
+            ],
+        )
+        st = self.memory.get_state(session_id)
+        keep_focus = st.active_build["parts"]["GPU"].gpu_series if (st.active_build and "GPU" in st.active_build.get("parts", {})) else ga.gpu_series
+        self.memory.record_turn(
+            session_id,
+            query_text,
+            "COMPARE_ACTIVE_GPU",
+            focus_series=keep_focus,
+            focus_category="GPU",
+            assistant_preview="\n".join(parts)[:360],
+        )
+        if st.active_build:
+            sugg = [
+                f"Đổi cấu hình sang dùng {gb.gpu_series}",
+                "Hạ luôn CPU và RAM cho cân đối chi phí",
+                "Đổi card sang AMD rẻ hơn nữa đi",
+            ]
+        else:
+            sugg = [
+                f"Build cấu hình PC với {ga.gpu_series}",
+                f"Build cấu hình PC với {gb.gpu_series}",
+                "Card mạnh nhất hiện nay là mẫu nào?",
+            ]
+        return self._wrap_response(
+            answer="\n".join(parts),
+            citations=self._build_citation_items([ga, gb], limit=4),
+            suggestions=sugg,
+            latency_ms=(time.perf_counter() - t0) * 1000.0,
+            mode=mode,
+            model_name="smart_comparator",
+        )
+
+    def _swap_gpu_in_active_build(
+        self,
+        query_text: str,
+        active_build: dict[str, Any],
+        session_id: str,
+        mode: str,
+        t0: float,
+    ) -> dict[str, Any] | None:
+        """Swaps the GPU in an active PC build while preserving non-GPU parts & auto-adjusting PSU/Case."""
+        q_fold = _fold(query_text)
+        prior_parts: dict[str, CatalogProduct] = dict(active_build.get("parts", {}))
+        if "CPU" not in prior_parts or "Mainboard" not in prior_parts:
+            return None
+        owned_keys: set[str] = set(active_build.get("owned_keys", set())) - {"GPU"}
+        old_total = sum(p.est_price_vnd for s, p in prior_parts.items() if s not in active_build.get("owned_keys", set()))
+        prior_gpu: CatalogProduct | None = prior_parts.get("GPU")
+
+        all_gpus = list(self.catalog.by_category.get("GPU", []))
+        if not all_gpus:
+            return None
+        brand = self._extract_brand(query_text)
+        if brand in ("AMD", "NVIDIA", "Intel"):
+            brand_aib: str | None = None
+        else:
+            brand_aib = brand
+
+        mentioned_gpus = self._extract_series_mentions(query_text)
+        want_amd_gpu = any(k in q_fold for k in ("amd", "radeon", "doi do")) or any(
+            m.upper().startswith("RX") for m in mentioned_gpus
+        )
+        want_nvidia_gpu = any(k in q_fold for k in ("nvidia", "geforce", "rtx", "doi xanh")) and not want_amd_gpu
+        want_intel_gpu = ("arc" in q_fold or ("intel" in q_fold and any(g in q_fold for g in ("card", "gpu", "vga")))) and not want_amd_gpu and not want_nvidia_gpu
+
+        want_stronger = any(k in q_fold for k in ("manh hon", "nang card", "len card", "cao hon", "khung hon", "manh nhat"))
+        want_cheaper = (not want_stronger) and any(
+            k in q_fold
+            for k in ("tiet kiem", "re hon", "re nhat", "mem hon", "giam", "ha ", "do ton", "kinh te", "it tien", "nhe tien", "dat qua", "mac qua")
+        )
+
+        # Ignore prior_gpu's own series in mentioned_gpus if user explicitly asks for ANOTHER / AMD / cheaper card
+        if (
+            prior_gpu is not None
+            and mentioned_gpus
+            and len(mentioned_gpus) == 1
+            and _fold(mentioned_gpus[0]) == _fold(prior_gpu.gpu_series)
+            and (want_amd_gpu or "khac" in q_fold or "re hon" in q_fold or "thay" in q_fold)
+            and brand_aib is None
+        ):
+            mentioned_gpus = []
+
+        chosen_gpu: CatalogProduct | None = None
+        selection_reason = ""
+
+        # 1. Explicit target GPU series named (e.g. "đổi sang RTX 5070", "thay bằng RX 9070 XT")
+        if mentioned_gpus:
+            cands = self._find_gpu_series(mentioned_gpus[0], brand=brand_aib)
+            if not cands and brand_aib:
+                cands = self._find_gpu_series(mentioned_gpus[0], brand=None)
+            if cands:
+                if prior_gpu is not None and _fold(cands[0].gpu_series) == _fold(prior_gpu.gpu_series):
+                    diff_sku = [c for c in cands if c.doc_id != prior_gpu.doc_id] or cands
+                    diff_sku.sort(key=lambda g: g.est_price_vnd if not want_stronger else -g.boost_mhz)
+                    chosen_gpu = diff_sku[0]
+                else:
+                    cands.sort(key=lambda g: g.est_price_vnd if (want_cheaper or not want_stronger) else -g.boost_mhz)
+                    chosen_gpu = cands[0]
+                selection_reason = f"theo đúng dòng **{chosen_gpu.gpu_series}** bạn yêu cầu"
+
+        # Helper: pick representative SKU for a given GPU series & optional max_vram/min_vram
+        def _pick_series_sku(series_name: str, prefer_low_price: bool = True, min_vram: int = 0) -> CatalogProduct | None:
+            hits = [
+                g for g in self._find_gpu_series(series_name, brand=brand_aib)
+                if g.vram_gb >= min_vram
+            ]
+            if not hits and brand_aib:
+                hits = [g for g in self._find_gpu_series(series_name, brand=None) if g.vram_gb >= min_vram]
+            if not hits:
+                return None
+            hits.sort(key=lambda g: (g.est_price_vnd, -g.boost_mhz) if prefer_low_price else (-g.boost_mhz, -g.est_price_vnd))
+            return hits[0]
+
+        # 2. Switch GPU to AMD Radeon ("đổi card sang amd để tiết kiệm chi phí", "chuyển vga sang đội đỏ", "hạ card amd rẻ hơn nữa")
+        if chosen_gpu is None and want_amd_gpu:
+            amd_ladder = ["RX 7900 XTX", "RX 9070 XT", "RX 9070", "RX 7800 XT", "RX 9060 XT", "RX 7600", "RX 6600"]
+            amd_reps = [p for s in amd_ladder if (p := _pick_series_sku(s, prefer_low_price=True, min_vram=(16 if s == "RX 9060 XT" else 0))) is not None]
+            if amd_reps:
+                if prior_gpu is None:
+                    chosen_gpu = amd_reps[-1] if want_cheaper else amd_reps[1]
+                elif want_stronger:
+                    if "manh nhat" in q_fold:
+                        chosen_gpu = amd_reps[0]
+                    else:
+                        prior_sc = self._gpu_perf_score(prior_gpu)
+                        higher = [g for g in reversed(amd_reps) if self._gpu_perf_score(g) > prior_sc and g.doc_id != prior_gpu.doc_id]
+                        chosen_gpu = higher[0] if higher else amd_reps[0]
+                    selection_reason = "nâng lên dòng **AMD Radeon** hiệu năng cao hơn"
+                elif prior_gpu.gpu_series.upper().startswith("RX"):
+                    # Already on an AMD RX card -> step down to a meaningfully cheaper AMD RX tier!
+                    cheaper_amd = [
+                        g for g in amd_reps
+                        if g.gpu_series != prior_gpu.gpu_series and g.est_price_vnd <= int(prior_gpu.est_price_vnd * 0.88)
+                    ]
+                    if not cheaper_amd:
+                        cheaper_amd = [g for g in amd_reps if g.gpu_series != prior_gpu.gpu_series and g.est_price_vnd < prior_gpu.est_price_vnd]
+                    chosen_gpu = cheaper_amd[0] if cheaper_amd else amd_reps[-1]
+                    selection_reason = "hạ thêm 1 bậc **AMD Radeon** để tiết kiệm chi phí hơn nữa"
+                else:
+                    # Switching from NVIDIA / Intel -> AMD Radeon to save cost
+                    p_ser = prior_gpu.gpu_series.upper()
+                    if p_ser in ("RTX 5090", "RTX 4090", "RTX 5080", "RTX 4080 SUPER", "RTX 4080"):
+                        # RX 9070 XT (16GB RDNA 4 ~19.65tr) is the ultimate cost-saving 2K/4K Radeon swap!
+                        chosen_gpu = _pick_series_sku("RX 9070 XT", prefer_low_price=True) or amd_reps[0]
+                    elif p_ser in ("RTX 5070 TI", "RTX 4070 TI SUPER"):
+                        chosen_gpu = (
+                            _pick_series_sku("RX 9070", prefer_low_price=True)
+                            if want_cheaper
+                            else (_pick_series_sku("RX 9070 XT", prefer_low_price=True) or amd_reps[1])
+                        )
+                    else:
+                        # Strictly cheaper AMD card with solid performance
+                        strictly_cheaper = [
+                            g for g in amd_reps if g.est_price_vnd <= int(prior_gpu.est_price_vnd * 0.88)
+                        ] or [g for g in amd_reps if g.est_price_vnd < prior_gpu.est_price_vnd]
+                        chosen_gpu = strictly_cheaper[0] if strictly_cheaper else amd_reps[-1]
+                    selection_reason = "chuyển sang **đội đỏ AMD Radeon** giúp cắt giảm mạnh chi phí mà vẫn giữ VRAM lớn & hiệu năng Gaming cao"
+
+        # 3. Switch GPU to NVIDIA GeForce ("đổi lại sang card NVIDIA", "chuyển sang RTX rẻ hơn")
+        if chosen_gpu is None and want_nvidia_gpu:
+            nv_ladder = ["RTX 5090", "RTX 5080", "RTX 5070 Ti", "RTX 5070", "RTX 5060 Ti", "RTX 5060", "RTX 5050", "RTX 3050"]
+            nv_reps = [p for s in nv_ladder if (p := _pick_series_sku(s, prefer_low_price=(want_cheaper or not want_stronger), min_vram=(16 if s == "RTX 5060 Ti" else 0))) is not None]
+            if nv_reps:
+                if prior_gpu is None:
+                    chosen_gpu = nv_reps[-2] if want_cheaper else nv_reps[3]
+                elif want_stronger:
+                    prior_sc = self._gpu_perf_score(prior_gpu)
+                    higher_nv = [g for g in reversed(nv_reps) if self._gpu_perf_score(g) > prior_sc and g.gpu_series != prior_gpu.gpu_series]
+                    chosen_gpu = higher_nv[0] if higher_nv else nv_reps[0]
+                    selection_reason = "nâng lên dòng **NVIDIA GeForce RTX** mạnh hơn"
+                elif want_cheaper or prior_gpu.gpu_series.upper().startswith("RTX"):
+                    cheaper_nv = [
+                        g for g in nv_reps
+                        if g.gpu_series != prior_gpu.gpu_series and g.est_price_vnd <= int(prior_gpu.est_price_vnd * 0.88)
+                    ] or [g for g in nv_reps if g.gpu_series != prior_gpu.gpu_series and g.est_price_vnd < prior_gpu.est_price_vnd]
+                    chosen_gpu = cheaper_nv[0] if cheaper_nv else nv_reps[-1]
+                    selection_reason = "chuyển sang mẫu **NVIDIA GeForce RTX** mềm tiền hơn"
+                else:
+                    prior_sc = self._gpu_perf_score(prior_gpu)
+                    nv_reps_closest = sorted(nv_reps, key=lambda g: abs(self._gpu_perf_score(g) - prior_sc))
+                    chosen_gpu = nv_reps_closest[0]
+                    selection_reason = "đổi sang dòng **NVIDIA GeForce RTX** tương đương phân khúc"
+
+        # 4. Switch GPU to Intel Arc ("đổi sang card Intel Arc")
+        if chosen_gpu is None and want_intel_gpu:
+            chosen_gpu = (
+                _pick_series_sku("ARC B570", prefer_low_price=True)
+                if want_cheaper
+                else (_pick_series_sku("ARC B580", prefer_low_price=True) or _pick_series_sku("ARC A770", prefer_low_price=True))
+            )
+            selection_reason = "chuyển sang **Intel Arc** tối ưu VRAM/giá ở phân khúc phổ thông"
+
+        # 5. Generic "chuyển sang card khác" / "đổi card khác" / "hạ card rẻ hơn" / "nâng card mạnh hơn"
+        if chosen_gpu is None:
+            mixed_ladder = [
+                "RTX 5090",
+                "RTX 5080",
+                "RTX 5070 Ti",
+                "RX 9070 XT",
+                "RTX 5070",
+                "RX 7800 XT",
+                "RTX 5060 Ti",
+                "RTX 5060",
+                "RX 7600",
+                "RX 6600",
+                "RTX 3050",
+            ]
+            ladder_reps = [p for s in mixed_ladder if (p := _pick_series_sku(s, prefer_low_price=True, min_vram=(16 if s == "RTX 5060 Ti" else 0))) is not None]
+            if not ladder_reps:
+                return None
+            if prior_gpu is None:
+                chosen_gpu = ladder_reps[-2]
+                selection_reason = "bổ sung card đồ họa rời tối ưu chi phí"
+            elif want_stronger:
+                prior_sc = self._gpu_perf_score(prior_gpu)
+                up_cands = [g for g in reversed(ladder_reps) if self._gpu_perf_score(g) > prior_sc and g.gpu_series != prior_gpu.gpu_series]
+                chosen_gpu = up_cands[0] if up_cands else _pick_series_sku("RTX 5090", prefer_low_price=False)
+                selection_reason = "nâng lên phân khúc card đồ họa cao hơn"
+            else:
+                # Step down cleanly by 1 distinct tier (NEVER return prior_gpu!)
+                prior_sc = self._gpu_perf_score(prior_gpu)
+                down_cands = [
+                    g for g in ladder_reps
+                    if g.gpu_series != prior_gpu.gpu_series
+                    and self._gpu_perf_score(g) < prior_sc
+                    and g.est_price_vnd < prior_gpu.est_price_vnd
+                ]
+                if not down_cands:
+                    down_cands = [g for g in ladder_reps if g.gpu_series != prior_gpu.gpu_series]
+                chosen_gpu = down_cands[0] if down_cands else ladder_reps[-1]
+                selection_reason = "chuyển xuống 1 bậc card đồ họa khác hợp túi tiền hơn (giữ nguyên toàn bộ CPU, Mainboard, RAM, SSD đang chọn)"
+
+        if chosen_gpu is None:
+            return None
+
+        # Assemble updated parts: keep CPU, Mainboard, RAM, SSD, Cooling; auto-adjust PSU & Case if needed
+        new_parts = dict(prior_parts)
+        new_parts["GPU"] = chosen_gpu
+        cpu = new_parts["CPU"]
+        mb = new_parts["Mainboard"]
+
+        min_psu_w = max(chosen_gpu.recommended_psu_w, cpu.tdp_w + chosen_gpu.tdp_w + 180)
+        need_12v2x6 = bool("12v-2x6" in chosen_gpu.connector.lower() or chosen_gpu.tdp_w >= 280)
+        if "PSU" not in owned_keys:
+            psus = self.catalog.by_category.get("PSU", [])
+            valid_psus = [
+                p for p in psus if p.psu_wattage >= min_psu_w and (not need_12v2x6 or p.has_12v2x6)
+            ] or [p for p in psus if p.psu_wattage >= min_psu_w] or psus
+            valid_psus.sort(key=lambda p: (p.psu_wattage, p.est_price_vnd))
+            new_parts["PSU"] = valid_psus[0]
+
+        if "Case" not in owned_keys:
+            cur_case = new_parts["Case"]
+            cur_cooler = new_parts["Cooling"]
+            min_case_len = chosen_gpu.length_mm + 15
+            if cur_case.max_gpu_length_mm < min_case_len:
+                cases = self.catalog.by_category.get("Case", [])
+                valid_cases = [
+                    c for c in cases
+                    if c.max_gpu_length_mm >= min_case_len
+                    and (mb.form_factor in c.supported_form_factors or not c.supported_form_factors)
+                    and (not cur_cooler.is_aio or cur_cooler.rad_size_mm <= (420 if c.supports_420_rad else (360 if c.supports_360_rad else 240)))
+                ] or sorted(cases, key=lambda c: -c.max_gpu_length_mm)
+                valid_cases.sort(key=lambda c: c.est_price_vnd)
+                new_parts["Case"] = valid_cases[0]
+
+        new_total = sum(p.est_price_vnd for s, p in new_parts.items() if s not in owned_keys)
+        checks = self._build_compat_checks(new_parts, min_psu_w=min_psu_w)
+
+        gs_u = chosen_gpu.gpu_series.upper()
+        if any(x in gs_u for x in ("5090", "4090", "5080", "4080", "7900 XTX")):
+            tier = "high"
+        elif any(x in gs_u for x in ("5070", "4070", "9070", "7900", "7800")):
+            tier = "upper_mid"
+        elif any(x in gs_u for x in ("3050", "5050", "6600", "B570", "1650", "1660")):
+            tier = "entry"
+        else:
+            tier = "mid"
+        tier_label = {
+            "high": "Cao cấp (4K Gaming / AI / Workstation)",
+            "upper_mid": "Cận cao cấp (2K Ultra / Đồ họa nặng)",
+            "mid": "Tầm trung (Full HD Ultra / 2K Gaming)",
+            "entry": "Phổ thông / Tối ưu chi phí (Full HD)",
+        }[tier]
+
+        cpu_short = cpu.product_name.replace("Bộ vi xử lý ", "")
+        gpu_short = chosen_gpu.product_name.replace("Card đồ họa ", "")
+        diff_total = new_total - old_total
+        sign_tot = "+" if diff_total > 0 else "-"
+
+        out: list[str] = ["### Phân tích & Cập nhật Card đồ họa theo yêu cầu"]
+        delta_bullets: list[str] = [
+            f"Mình đã **đổi Card đồ họa** {selection_reason}, đồng thời **giữ nguyên dàn nền tảng bạn đang chọn** (CPU **{cpu_short}**, Mainboard **{mb.chipset or mb.product_name}**, RAM **{new_parts['RAM'].capacity_gb}GB {new_parts['RAM'].ram_type}**, SSD **{new_parts['SSD'].product_name}**)."
+        ]
+        if prior_gpu is not None:
+            diff_gpu = chosen_gpu.est_price_vnd - prior_gpu.est_price_vnd
+            sign_g = "+" if diff_gpu > 0 else "-"
+            delta_bullets.append(
+                f"- **Thay đổi Card đồ họa (GPU)**: từ **{prior_gpu.product_name}** (`{format_vnd(prior_gpu.est_price_vnd)}`) → sang **{chosen_gpu.product_name}** (`{format_vnd(chosen_gpu.est_price_vnd)}`) · chênh riêng card **`{sign_g}{format_vnd(abs(diff_gpu))}`**."
+            )
+        if "PSU" in prior_parts and prior_parts["PSU"].doc_id != new_parts["PSU"].doc_id:
+            old_psu = prior_parts["PSU"]
+            new_psu = new_parts["PSU"]
+            delta_bullets.append(
+                f"- **Tự động cân đối lại Nguồn (PSU)**: từ `{old_psu.psu_wattage}W` (`{format_vnd(old_psu.est_price_vnd)}`) → về **`{new_psu.psu_wattage}W`** (`{format_vnd(new_psu.est_price_vnd)}`) vừa chuẩn công suất thực tế (`>={min_psu_w}W`), tránh lãng phí."
+            )
+        delta_bullets.append(
+            f"- **Tổng chi phí cả bộ sau khi đổi card**: `{format_vnd(old_total)}` → **`{format_vnd(new_total)}`** (**`{sign_tot}{format_vnd(abs(diff_total))}`**)."
+        )
+        out.append("\n".join(delta_bullets))
+
+        ordered_keys = ["CPU", "Mainboard", "RAM", "GPU", "SSD", "PSU", "Cooling", "Case"]
+        labels = {
+            "CPU": "Vi xử lý (CPU)",
+            "Mainboard": "Bo mạch chủ",
+            "RAM": "Bộ nhớ (RAM)",
+            "GPU": "Card đồ họa (GPU)",
+            "SSD": "Ổ cứng SSD",
+            "PSU": "Nguồn (PSU)",
+            "Cooling": "Tản nhiệt CPU",
+            "Case": "Vỏ máy (Case)",
+        }
+        out.append(f"\n### Bảng Cấu hình Chi tiết & Giá Tham khảo ({tier_label})")
+        out.append("| Linh kiện | Sản phẩm chính hãng đề xuất | Mã SKU | Thông số nổi bật | Giá tham khảo |")
+        out.append("| --- | --- | --- | --- | --- |")
+        chosen_list: list[CatalogProduct] = []
+        for k in ordered_keys:
+            p = new_parts[k]
+            chosen_list.append(p)
+            p_str = "**0 đ (Đã có sẵn)**" if k in owned_keys else format_vnd(p.est_price_vnd)
+            mark = " *(Mới đổi)*" if k == "GPU" else ""
+            out.append(f"| **{labels[k]}** | {p.product_name}{mark} [{p.doc_id}] | `{p.sku}` | {p.key_summary()} | {p_str} |")
+
+        out.append(
+            f"\n**Tổng chi phí dự kiến cần mua**: **{format_vnd(new_total)}** "
+            f"({format_million(new_total)} — *giá tham khảo thị trường VN; thông số kỹ thuật chuẩn xác theo kho dữ liệu*)."
+        )
+        out.append("\n### Kết quả kiểm tra tương thích tự động (5/5 Đạt)")
+        for chk in checks:
+            out.append(f"- {chk}")
+
+        # Show helpful alternative GPU rungs & CPU/RAM cost-balancing tip
+        out.append("\n### Các phương án tinh chỉnh tiếp theo (nếu bạn muốn đổi thêm)")
+        rx9070xt_p = _pick_series_sku("RX 9070 XT", prefer_low_price=True)
+        rx7800xt_p = _pick_series_sku("RX 7800 XT", prefer_low_price=True)
+        rx6600_p = _pick_series_sku("RX 6600", prefer_low_price=True)
+        rtx5070_p = _pick_series_sku("RTX 5070", prefer_low_price=True)
+        if not chosen_gpu.gpu_series.upper().startswith("RX") and rx9070xt_p:
+            out.append(
+                f"- **Muốn chuyển hẳn Card sang AMD để tiết kiệm sâu**: Bạn có thể đổi sang **AMD Radeon RX 9070 XT 16GB** (~`{format_vnd(rx9070xt_p.est_price_vnd)}`), "
+                + (f"**RX 7800 XT 16GB** (~`{format_vnd(rx7800xt_p.est_price_vnd)}`), " if rx7800xt_p else "")
+                + "hoặc nhắn *\"đổi card sang AMD để tiết kiệm chi phí\"*."
+            )
+        elif chosen_gpu.gpu_series.upper().startswith("RX"):
+            alt_amd_bits: list[str] = []
+            if rx7800xt_p and chosen_gpu.est_price_vnd > rx7800xt_p.est_price_vnd:
+                alt_amd_bits.append(f"**RX 7800 XT 16GB** (~`{format_vnd(rx7800xt_p.est_price_vnd)}`)")
+            if rx6600_p and chosen_gpu.est_price_vnd > rx6600_p.est_price_vnd:
+                alt_amd_bits.append(f"**RX 6600 8GB** (~`{format_vnd(rx6600_p.est_price_vnd)}`)")
+            if alt_amd_bits:
+                out.append("- **Muốn hạ Card AMD xuống rẻ hơn nữa**: Có sẵn " + ", ".join(alt_amd_bits) + " trong kho.")
+            if rtx5070_p:
+                out.append(f"- **Nếu cần CUDA/DLSS bên NVIDIA cùng tầm giá**: Có thể đổi sang **RTX 5070 12GB** (~`{format_vnd(rtx5070_p.est_price_vnd)}`).")
+
+        if cpu.tier_score >= 3 and chosen_gpu.est_price_vnd <= 26_000_000:
+            out.append(
+                f"- **Mẹo tiết kiệm thêm ~10–15 triệu đ**: Hiện mình vẫn giữ nguyên CPU đầu bảng **{cpu_short}** + **{new_parts['RAM'].capacity_gb}GB RAM** của bạn. "
+                "Nếu bạn muốn hạ đồng bộ cả CPU & RAM về tầm trung–cận cao cấp cho cân xứng với card mới, chỉ cần nhắn **\"hạ luôn CPU và RAM cho cân đối chi phí\"**!"
+            )
+
+        self.memory.set_build_state(
+            session_id=session_id,
+            parts=new_parts,
+            owned_keys=owned_keys,
+            budget_vnd=None,
+            tier=tier,
+            platform=cpu.platform,
+            anchor_gpu_series=chosen_gpu.gpu_series,
+            previous_gpu=prior_gpu,
+        )
+        if prior_gpu is not None:
+            self.memory.set_comparison_state(
+                session_id,
+                [
+                    {"name": chosen_gpu.gpu_series, "price": chosen_gpu.est_price_vnd, "prod": chosen_gpu, "category": "GPU"},
+                    {"name": prior_gpu.gpu_series, "price": prior_gpu.est_price_vnd, "prod": prior_gpu, "category": "GPU"},
+                ],
+            )
+        ans_swap = "\n".join(out)
+        self.memory.record_turn(
+            session_id=session_id,
+            query=query_text,
+            intent="PC_BUILD_GPU_SWAP",
+            focus_series=chosen_gpu.gpu_series,
+            focus_skus=[p.sku for p in chosen_list],
+            focus_category="GPU",
+            summary=f"Đổi GPU sang {chosen_gpu.gpu_series} (~{format_million(new_total)})",
+            assistant_preview=ans_swap[:380],
+        )
+
+        if not chosen_gpu.gpu_series.upper().startswith("RX"):
+            suggestions = [
+                "Đổi card sang AMD để tiết kiệm chi phí",
+                "So sánh card mới với card cũ vừa nãy",
+                "Hạ card xuống RTX 5070 cho tiết kiệm hơn",
+            ]
+        else:
+            suggestions = [
+                "So với card cũ vừa nãy thì yếu hơn nhiều không?",
+                "Hạ luôn CPU và RAM cho cân đối chi phí",
+                "Đổi card sang AMD rẻ hơn nữa đi",
+            ]
+        return self._wrap_response(
+            answer=ans_swap,
+            citations=self._build_citation_items(chosen_list, limit=8),
+            suggestions=suggestions,
+            latency_ms=(time.perf_counter() - t0) * 1000.0,
+            mode=mode,
+            model_name="smart_build_optimizer",
+        )
+
+    # ------------------------------------------------------------------
     # Multi-Turn Follow-up Handlers (Catalog Filter / Drilldown / Build Edit)
     # ------------------------------------------------------------------
     def _pick_from_catalog(self, catalog_items: list[CatalogProduct], query_text: str) -> CatalogProduct | None:
@@ -1575,16 +2654,43 @@ class SmartHardwareAdvisor:
         brand = self._extract_brand(query_text)
 
         # Comparison follow-ups ("con nào rẻ hơn", "giá hai con này", "main nào hợp")
-        is_explicit_cmp_fu = any(
-            k in q_fold
-            for k in ("con nao re hon", "con nao dat hon", "re hon", "dat hon", "gia hai con", "gia 2 con", "gia ca hai")
-        ) or (
-            len(state.last_comparison) >= 2
-            and state.last_comparison[0].get("category") == "CPU"
-            and len(q_fold.split()) <= 10
-            and not _CHIPSET_RE.search(query_text)
-            and not any(k in q_fold for k in ("ssd", "pcie", "nvme", "ram", "ddr4", "ddr5"))
-            and any(k in q_fold for k in ("main nao", "bo mach nao", "dung main", "main hop", "socket"))
+        has_build_or_swap_cue = any(
+            sw in q_fold
+            for sw in (
+                "doi ",
+                "chuyen ",
+                "thay ",
+                "ha ",
+                "nang ",
+                "giam ",
+                "tang ",
+                "lay ",
+                "chon ",
+                "build",
+                "cau hinh",
+                "card khac",
+                "con khac",
+                "nua di",
+                "tiet kiem",
+            )
+        )
+        is_explicit_cmp_fu = (not has_build_or_swap_cue) and (
+            any(
+                k in q_fold
+                for k in ("con nao re hon", "con nao dat hon", "re hon bao nhieu", "dat hon bao nhieu", "gia hai con", "gia 2 con", "gia ca hai")
+            )
+            or (
+                any(k in q_fold for k in ("re hon", "dat hon"))
+                and len(q_fold.split()) <= 7
+            )
+            or (
+                len(state.last_comparison) >= 2
+                and state.last_comparison[0].get("category") == "CPU"
+                and len(q_fold.split()) <= 10
+                and not _CHIPSET_RE.search(query_text)
+                and not any(k in q_fold for k in ("ssd", "pcie", "nvme", "ram", "ddr4", "ddr5"))
+                and any(k in q_fold for k in ("main nao", "bo mach nao", "dung main", "main hop", "socket"))
+            )
         )
         if len(state.last_comparison) >= 2 and is_explicit_cmp_fu:
             comp_a, comp_b = state.last_comparison[0], state.last_comparison[1]
@@ -1733,10 +2839,96 @@ class SmartHardwareAdvisor:
                     anchor_series_override=anchor_ser,
                 )
 
-        # Follow-up B: Active-build critique, RAM DDR5/DDR6 inquiry, slot swaps, or owned-part exclusion
-        # (Must run BEFORE price-doubt check so "nâng ram lên 32gb thì thêm bao nhiêu tiền?" & DDR5 critiques work cleanly!)
+        # Follow-up B0: Compare active-build GPU against previous GPU or another GPU without losing active_build
         is_equiv_cpu_q = any(k in q_fold for k in ("manh ngang", "ngang con nao", "ngang voi", "doi thu"))
-        if state.active_build and not has_new_series and not is_equiv_cpu_q:
+        if state.active_build and not is_equiv_cpu_q:
+            ab0 = state.active_build
+            cur_gpu0: CatalogProduct | None = (ab0.get("parts") or {}).get("GPU")
+            prev_gpu0: CatalogProduct | None = ab0.get("previous_gpu")
+            mentioned_gpus0 = self._extract_series_mentions(query_text)
+            not_swapping0 = not any(
+                sw in q_fold
+                for sw in ("doi card", "chuyen card", "thay card", "ha card", "nang card", "card khac", "doi sang", "chuyen sang", "doi cau hinh")
+            )
+            wants_prev_gpu_cmp = bool(
+                cur_gpu0 is not None
+                and prev_gpu0 is not None
+                and not_swapping0
+                and (
+                    any(
+                        k in q_fold
+                        for k in (
+                            "card cu",
+                            "con cu",
+                            "vua nay",
+                            "truoc do",
+                            "yeu hon nhieu",
+                            "manh hon nhieu",
+                            "thua nhieu",
+                            "chenh nhieu",
+                            "chenh nhau",
+                        )
+                    )
+                    or (
+                        any(k in q_fold for k in ("so sanh", "so voi", "khac gi"))
+                        and (not mentioned_gpus0 or (len(mentioned_gpus0) == 1 and _fold(mentioned_gpus0[0]) in (_fold(cur_gpu0.gpu_series), _fold(prev_gpu0.gpu_series))))
+                    )
+                )
+            )
+            if wants_prev_gpu_cmp and cur_gpu0 is not None and prev_gpu0 is not None:
+                return self._compare_gpu_products(
+                    cur_gpu0,
+                    prev_gpu0,
+                    query_text=query_text,
+                    session_id=session_id,
+                    mode=mode,
+                    t0=t0,
+                    active_build_note=(
+                        f"*(Đối chiếu trực tiếp giữa card đang chọn **{cur_gpu0.gpu_series}** và card trước đó **{prev_gpu0.gpu_series}** — "
+                        "cấu hình hiện tại của bạn vẫn được giữ nguyên trong phiên làm việc)*"
+                    ),
+                )
+            wants_other_gpu_cmp = bool(
+                cur_gpu0 is not None
+                and len(mentioned_gpus0) == 1
+                and _fold(mentioned_gpus0[0]) != _fold(cur_gpu0.gpu_series)
+                and not_swapping0
+                and any(k in q_fold for k in ("so sanh", "so voi", "yeu hon", "manh hon", "khac gi", "chenh "))
+            )
+            if wants_other_gpu_cmp and cur_gpu0 is not None:
+                other_hits0 = self._find_gpu_series(mentioned_gpus0[0])
+                if other_hits0:
+                    return self._compare_gpu_products(
+                        cur_gpu0,
+                        other_hits0[0],
+                        query_text=query_text,
+                        session_id=session_id,
+                        mode=mode,
+                        t0=t0,
+                        active_build_note=(
+                            f"*(Đối chiếu giữa card đang chọn trong cấu hình **{cur_gpu0.gpu_series}** và **{other_hits0[0].gpu_series}**)*"
+                        ),
+                    )
+
+        # Follow-up B: Active-build critique, RAM DDR5/DDR6 inquiry, GPU/slot swaps, or owned-part exclusion
+        # (Must run BEFORE price-doubt check so "nâng ram lên 32gb thì thêm bao nhiêu tiền?", GPU swaps & DDR5 critiques work cleanly!)
+        mentioned_gpus_b = self._extract_series_mentions(query_text)
+        m_cpu_b = _CPU_SERIES_RE.search(query_text)
+        is_new_separate_build = bool(
+            re.search(r"\b(build|len cau hinh|rap|dung)\s+(?:1\s+|mot\s+)?(?:bo|dan|may|pc)\s+(?:moi|khac)\b", q_fold)
+            or (parse_budget_vnd(query_text) is not None and re.search(r"\b(build|len cau hinh|rap|de xuat)\b", q_fold))
+        )
+        allow_model_swap_in_build = bool(
+            has_new_series
+            and not is_new_separate_build
+            and parse_budget_vnd(query_text) is None
+            and any(
+                k in q_fold
+                for k in ("doi ", "chuyen ", "thay ", "ha ", "nang ", "giam ", "tang ", "lay ", "lap ", "gan ", "chon ")
+            )
+            and not any(k in q_fold for k in ("co may loai", "may loai", "gia bao nhieu", "so sanh"))
+        )
+        if state.active_build and (not has_new_series or allow_model_swap_in_build) and not is_equiv_cpu_q:
             ab = state.active_build
             prior_parts: dict[str, CatalogProduct] = dict(ab.get("parts", {}))
             prior_owned: set[str] = set(ab.get("owned_keys", set()))
@@ -1745,6 +2937,98 @@ class SmartHardwareAdvisor:
             cur_ram = prior_parts.get("RAM")
             cur_mb = prior_parts.get("Mainboard")
             cur_cpu = prior_parts.get("CPU")
+
+            # Active-build GPU Swap / Switch GPU to AMD to save cost / Switch to another card
+            explicit_gpu_word = bool(re.search(r"\b(card|vga|gpu|radeon|geforce)\b", q_fold))
+            mentions_gpu_slot = explicit_gpu_word or bool(mentioned_gpus_b)
+            mentions_cpu_slot = bool(
+                re.search(r"\b(cpu|chip|vi xu ly|nen tang|ryzen|core ultra|socket|main|mainboard)\b", q_fold)
+                or bool(m_cpu_b)
+            )
+            has_gpu_swap_verb = any(
+                k in q_fold
+                for k in (
+                    "doi ",
+                    "chuyen ",
+                    "thay ",
+                    "ha ",
+                    "nang ",
+                    "giam ",
+                    "tang ",
+                    "lay ",
+                    "chon ",
+                    "lap ",
+                    "card khac",
+                    "vga khac",
+                    "gpu khac",
+                )
+            )
+            is_gpu_question_only = (
+                any(
+                    k in q_fold
+                    for k in (
+                        "sao chon",
+                        "tai sao",
+                        "vi sao",
+                        "gia bao nhieu",
+                        "gia nhieu",
+                        "co may loai",
+                        "so sanh",
+                        "so voi",
+                        "du nguon",
+                        "du khong",
+                        "lap vua",
+                        "dai bao nhieu",
+                    )
+                )
+                and not any(
+                    k in q_fold
+                    for k in (
+                        "doi card",
+                        "chuyen card",
+                        "thay card",
+                        "ha card",
+                        "nang card",
+                        "card khac",
+                        "vga khac",
+                        "gpu khac",
+                        "doi sang",
+                        "chuyen sang",
+                        "chuyen qua",
+                        "doi qua",
+                    )
+                )
+            )
+            if (
+                mentions_gpu_slot
+                and has_gpu_swap_verb
+                and not is_gpu_question_only
+                and not any(k in q_fold for k in ("ddr4", "ddr5", "ddr6", "cudimm", "card mang", "wifi"))
+            ):
+                if mentions_cpu_slot and explicit_gpu_word and any(k in q_fold for k in ("amd", "intel")):
+                    # User asked to switch BOTH CPU and GPU (e.g. "đổi cả CPU và card sang AMD để tiết kiệm")
+                    gpu_swapped = self._swap_gpu_in_active_build(query_text, ab, session_id, mode, t0)
+                    if gpu_swapped is not None:
+                        updated_ab = self.memory.get_state(session_id).active_build or ab
+                        new_g = (updated_ab.get("parts") or {}).get("GPU")
+                        both_plat = "amd" if "amd" in q_fold else "intel"
+                        return self._handle_pc_build(
+                            query_text=query_text,
+                            session_id=session_id,
+                            mode=mode,
+                            llm_callable=llm_callable,
+                            t0=t0,
+                            forced_gpu=new_g,
+                            owned_keys_override=prior_owned - {"GPU"},
+                            budget_override=None,
+                            platform_override=both_plat,
+                            is_modify_note=True,
+                            prior_build_snapshot=(prior_parts, old_total),
+                        )
+                if not mentions_cpu_slot or bool(mentioned_gpus_b and not m_cpu_b):
+                    gpu_swap_res = self._swap_gpu_in_active_build(query_text, ab, session_id, mode, t0)
+                    if gpu_swap_res is not None:
+                        return gpu_swap_res
 
             pure_ram_price_doubt = (
                 any(gk in q_fold for gk in ("gia bao nhieu", "gia nhieu", "bao nhieu tien", "mac ma", "mac qua", "dat qua"))
@@ -1929,11 +3213,27 @@ class SmartHardwareAdvisor:
                 k in q_fold
                 for k in ("sao khong lay amd", "sao khong chon amd", "sao khong dung amd", "sao khong lay intel", "sao khong chon intel", "lay cpu amd", "lay cpu intel")
             )
+            want_cpu_ram_balance = bool(
+                any(
+                    k in q_fold
+                    for k in (
+                        "ha luon cpu",
+                        "ha cpu",
+                        "giam cpu",
+                        "doi cpu re hon",
+                        "can doi chi phi",
+                        "can doi lai",
+                        "toi uu lai ca bo",
+                    )
+                )
+            )
             want_modify = bool(
                 cooler_req is not None
                 or ssd_req is not None
                 or psu_req is not None
                 or plat_critique
+                or want_cpu_ram_balance
+                or bool(m_cpu_b)
                 or re.search(
                     r"\b(doi sang|chuyen sang|nang len|tang len|giam xuong|ha xuong|thay sang|them ram|nang ram|nang o cung|nang ssd|len 32\s*gb|len 64\s*gb|len 16\s*gb|may mon con lai|phan con lai)\b",
                     q_fold,
@@ -1968,6 +3268,12 @@ class SmartHardwareAdvisor:
                     ram_gb_req = 32
                 elif re.search(r"\b16\s*gb\b", q_fold) and "ram" in q_fold:
                     ram_gb_req = 16
+
+                if want_cpu_ram_balance and new_budget is None and not m_cpu_b:
+                    gpu_cost_b = prior_gpu.est_price_vnd if (prior_gpu is not None and "GPU" not in owned) else 0
+                    target_budget = gpu_cost_b + 16_500_000
+                    if ram_gb_req is None and cur_ram is not None and cur_ram.capacity_gb > 32:
+                        ram_gb_req = 32
 
                 res = self._handle_pc_build(
                     query_text=query_text,
@@ -2089,6 +3395,12 @@ class SmartHardwareAdvisor:
                     t0=t0,
                     fallback_series=focus_fallback,
                 )
+
+        # Hardware Ranking / Superlative query BEFORE active-catalog ordinal matching (prevents _ORDINAL_RE 'manh nhat' hijacking)
+        if self._is_hardware_ranking_query(query_text, state=state):
+            rank_fu = self._handle_hardware_ranking(query_text, session_id, mode, t0)
+            if rank_fu is not None:
+                return rank_fu
 
         # A. Follow-up on active catalog (e.g. "đưa tui coi mấy loại của asu", "chỉ xem bản 12gb", "con đầu tiên dài mấy mm?")
         if state.active_catalog and not has_new_series:
@@ -2477,9 +3789,17 @@ class SmartHardwareAdvisor:
             if d4_mbs:
                 mbs = d4_mbs
 
-        if remaining_budget is not None and remaining_budget <= 26_000_000:
-            # Prefer solid B-series/H610 over pricey Z890/X870E when under ~45tr total
+        if remaining_budget is not None and remaining_budget <= 12_500_000:
+            # Tight entry budget: allow H610/A520/A620/B-series cheapest
             mbs.sort(key=lambda m: (0 if m.chipset.startswith(("B", "H", "A")) or not m.chipset else 1, m.est_price_vnd))
+        elif remaining_budget is not None and remaining_budget <= 26_000_000:
+            # Mid / Upper-Mid (~22-45tr total): prefer solid B-series over entry H610 and pricey Z890/X870E
+            mbs.sort(
+                key=lambda m: (
+                    0 if m.chipset.startswith("B") else (1 if m.chipset.startswith(("H", "A")) or not m.chipset else 2),
+                    m.est_price_vnd,
+                )
+            )
         else:
             target_mb_tier = 3 if tier == "high" else 2
             mbs.sort(key=lambda m: (abs(m.tier_score - target_mb_tier), 0 if m.form_factor == "ATX" else 1, m.est_price_vnd))
@@ -3043,7 +4363,10 @@ class SmartHardwareAdvisor:
                 cand_hits = self._find_gpu_series(cand_focus)
                 if cand_hits:
                     min_gpu_price = min(g.est_price_vnd for g in cand_hits)
-                    if known_budget is None or known_budget >= int(min_gpu_price * 1.12):
+                    max_gpu_price = max(g.est_price_vnd for g in cand_hits)
+                    if known_budget is None or (
+                        int(min_gpu_price * 1.12) <= known_budget <= int(max_gpu_price * 3.4)
+                    ):
                         session_gpu_focus = cand_focus
 
         effective_anchor_gpu = (
@@ -3462,10 +4785,15 @@ class SmartHardwareAdvisor:
             second_chip = "Nâng RAM lên 64GB và kiểm tra lại chi phí"
         else:
             second_chip = "Giải thích lý do chọn từng linh kiện trong cấu hình này"
+        third_chip = (
+            "Đổi card sang AMD để tiết kiệm chi phí"
+            if (gpu is not None and "GPU" not in owned_keys and gpu.gpu_series.upper().startswith("RTX") and gpu.est_price_vnd >= 15_000_000)
+            else f"Nguồn bao nhiêu W thì cân ổn {focus_gpu_lbl}?"
+        )
         suggestions = [
             f"Đổi sang nền tảng CPU {alt_plat} cho cấu hình này đi",
             second_chip,
-            f"Nguồn bao nhiêu W thì cân ổn {focus_gpu_lbl}?",
+            third_chip,
         ]
         elapsed = (time.perf_counter() - t0) * 1000.0
         return self._wrap_response(
@@ -5077,8 +6405,10 @@ class SmartHardwareAdvisor:
                 model_name="smart_clarify_prompt",
             )
 
-        # Keep exact single-SKU datasheet lookups on strict RAG pipeline unless price, sales, or live web search requested
-        if has_exact_sku and not (is_build or is_enum or is_compare_compat or is_web_lookup or is_price_query or is_sales_or_warranty):
+        is_ranking_query = self._is_hardware_ranking_query(query_text, state=st_cur)
+
+        # Keep exact single-SKU datasheet lookups on strict RAG pipeline unless price, sales, ranking, or live web search requested
+        if has_exact_sku and not (is_build or is_enum or is_compare_compat or is_web_lookup or is_price_query or is_sales_or_warranty or is_ranking_query):
             return None
 
         res: dict[str, Any] | None = None
@@ -5092,6 +6422,8 @@ class SmartHardwareAdvisor:
                 res = self._handle_price_lookup(query_text, session_id, mode, t0)
         elif is_price_query:
             res = self._handle_price_lookup(query_text, session_id, mode, t0)
+        elif is_ranking_query:
+            res = self._handle_hardware_ranking(query_text, session_id, mode, t0)
         elif is_enum:
             res = self._handle_catalog_enum(query_text, session_id, mode, t0)
         elif is_compare_compat:

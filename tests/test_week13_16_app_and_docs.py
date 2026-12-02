@@ -1397,5 +1397,130 @@ class TestModernStreamingCatalogSecurityAndFastApiParity(unittest.TestCase):
             pass
 
 
+class TestGpuRankingSwapAmdCostSavingAndDeepMultiTurn(unittest.TestCase):
+    """Covers exact user transcript bugs (pub-mx5p8xe7-mefj) & 12-turn context continuity."""
+
+    def test_ranking_superlatives_gpu_swaps_amd_cost_saving_and_12_turn_continuity(self) -> None:
+        svc = MultimodalAssistantService(mode="local_verify")
+        svc.advisor.enable_web_search = False
+        try:
+            # Standalone superlatives across categories
+            r_cpu = svc.public_chat(query_text="cpu nào mạnh nhất hiện nay", session_id="rank-cpu")["answer"]
+            self.assertNotIn("chưa có thông tin chính xác", r_cpu)
+            self.assertTrue("Ryzen 9 9950X3D" in r_cpu or "Core Ultra 9 285K" in r_cpu)
+
+            r_cheap = svc.public_chat(query_text="card nào rẻ nhất hiện nay", session_id="rank-cheap")["answer"]
+            self.assertNotIn("chưa có thông tin chính xác", r_cheap)
+            self.assertIn("RX 6600", r_cheap)
+
+            r_ssd = svc.public_chat(query_text="ổ cứng ssd nào nhanh nhất", session_id="rank-ssd")["answer"]
+            self.assertNotIn("chưa có thông tin chính xác", r_ssd)
+            self.assertIn("PCIe 5.0", r_ssd)
+
+            # Continuous 12-turn session replaying pub-mx5p8xe7-mefj + repeated follow-ups
+            sid = "pub-mx5p8xe7-replay"
+
+            # Turn 1: "card mạnh nhất hiện nay" -> ranked table with RTX 5090 & AMD flagships
+            t1 = svc.public_chat(query_text="card mạnh nhất hiện nay", session_id=sid)
+            self.assertNotIn("chưa có thông tin chính xác", t1["answer"])
+            self.assertIn("RTX 5090", t1["answer"])
+            self.assertIn("RX 7900 XTX", t1["answer"])
+            self.assertIn("RX 9070 XT", t1["answer"])
+
+            # Turn 2: Follow-up vendor ranking "thế bên AMD thì card nào mạnh nhất?"
+            t2 = svc.public_chat(query_text="thế bên AMD thì card nào mạnh nhất?", session_id=sid)
+            self.assertIn("RX 7900 XTX", t2["answer"])
+            self.assertIn("RX 9070 XT", t2["answer"])
+
+            # Turn 3: "giá 5090"
+            t3 = svc.public_chat(query_text="giá 5090", session_id=sid)
+            self.assertIn("70.500.000 đ", t3["answer"])
+            self.assertIn("84.000.000 đ", t3["answer"])
+
+            # Turn 4: "build một máy bằng card trên" -> intake remembers RTX 5090
+            t4 = svc.public_chat(query_text="build một máy bằng card trên", session_id=sid)
+            self.assertIn("RTX 5090", t4["answer"])
+
+            # Turn 5: "cấu hình tốt nhất" -> Core Ultra 9 285K + RTX 5090 (~130.25tr)
+            t5 = svc.public_chat(query_text="cấu hình tốt nhất", session_id=sid)
+            self.assertIn("Core Ultra 9 285K", t5["answer"])
+            self.assertIn("RTX 5090", t5["answer"])
+            st5 = svc.advisor.memory.get_state(sid).active_build
+            self.assertIsNotNone(st5)
+            total_5090 = sum(p.est_price_vnd for p in st5["parts"].values())
+
+            # Turn 6: "chuyển sang card khác" -> MUST NOT keep RTX 5090! Steps down to RTX 5080
+            t6 = svc.public_chat(query_text="chuyển sang card khác", session_id=sid)
+            st6 = svc.advisor.memory.get_state(sid).active_build
+            self.assertNotEqual(st6["parts"]["GPU"].gpu_series, "RTX 5090")
+            self.assertEqual(st6["parts"]["GPU"].gpu_series, "RTX 5080")
+            self.assertIn("Core Ultra 9 285K", t6["answer"])
+            total_5080 = sum(p.est_price_vnd for p in st6["parts"].values())
+            self.assertLess(total_5080, total_5090 - 40_000_000)
+
+            # Turn 7: "đổi card sang amd để tiết kiệm chi phí" -> GPU becomes AMD RX 9070 XT, CPU stays Intel!
+            t7 = svc.public_chat(query_text="đổi card sang amd để tiết kiệm chi phí", session_id=sid)
+            st7 = svc.advisor.memory.get_state(sid).active_build
+            self.assertTrue(st7["parts"]["GPU"].gpu_series.startswith("RX"))
+            self.assertEqual(st7["parts"]["GPU"].gpu_series, "RX 9070 XT")
+            self.assertEqual(st7["parts"]["CPU"].platform, "intel")
+            self.assertIn("Core Ultra 9 285K", t7["answer"])
+            total_rx9070xt = sum(p.est_price_vnd for p in st7["parts"].values())
+            self.assertLess(total_rx9070xt, total_5080 - 10_000_000)
+
+            # Turn 8: "so với card cũ vừa nãy thì yếu hơn nhiều không?" -> compares RX 9070 XT vs RTX 5080, keeps build!
+            t8 = svc.public_chat(query_text="so với card cũ vừa nãy thì yếu hơn nhiều không?", session_id=sid)
+            self.assertIn("RX 9070 XT", t8["answer"])
+            self.assertIn("RTX 5080", t8["answer"])
+            self.assertEqual(svc.advisor.memory.get_state(sid).active_build["parts"]["GPU"].gpu_series, "RX 9070 XT")
+
+            # Turn 9: "đổi card sang AMD rẻ hơn nữa đi" -> steps down to a cheaper AMD RX card (e.g. RX 7800 XT)
+            t9 = svc.public_chat(query_text="đổi card sang AMD rẻ hơn nữa đi", session_id=sid)
+            st9 = svc.advisor.memory.get_state(sid).active_build
+            self.assertTrue(st9["parts"]["GPU"].gpu_series.startswith("RX"))
+            self.assertLess(st9["parts"]["GPU"].est_price_vnd, st7["parts"]["GPU"].est_price_vnd)
+            total_cheaper_amd = sum(p.est_price_vnd for p in st9["parts"].values())
+            self.assertLess(total_cheaper_amd, total_rx9070xt)
+
+            # Turn 10: "hạ luôn CPU và RAM cho cân đối chi phí" -> keeps AMD RX GPU, steps down CPU & 64GB -> 32GB DDR5
+            gpu_before_t10 = st9["parts"]["GPU"].gpu_series
+            t10 = svc.public_chat(query_text="hạ luôn CPU và RAM cho cân đối chi phí", session_id=sid)
+            st10 = svc.advisor.memory.get_state(sid).active_build
+            self.assertEqual(st10["parts"]["GPU"].gpu_series, gpu_before_t10)
+            self.assertEqual(st10["parts"]["RAM"].capacity_gb, 32)
+            self.assertEqual(st10["parts"]["RAM"].ram_type, "DDR5")
+            self.assertLess(sum(p.est_price_vnd for p in st10["parts"].values()), total_cheaper_amd - 8_000_000)
+            self.assertIn(gpu_before_t10, t10["answer"])
+
+            # Turn 11: "đổi sang RTX 5070" -> swaps GPU to RTX 5070 in the active build
+            t11 = svc.public_chat(query_text="đổi sang RTX 5070", session_id=sid)
+            st11 = svc.advisor.memory.get_state(sid).active_build
+            self.assertEqual(st11["parts"]["GPU"].gpu_series, "RTX 5070")
+            self.assertIn("RTX 5070", t11["answer"])
+
+            # Turn 12: "nguồn trong bộ này đủ chạy không?" -> answers grounded in the updated RTX 5070 build
+            t12 = svc.public_chat(query_text="nguồn trong bộ này đủ chạy không?", session_id=sid)
+            self.assertIn("RTX 5070", t12["answer"])
+            self.assertIn(f"{st11['parts']['PSU'].psu_wattage}W", t12["answer"])
+
+            # Direct check: RTX 5090 build -> "đổi card sang amd để tiết kiệm chi phí" -> CPU AMD platform swap
+            sid2 = "direct-5090-to-amd-gpu"
+            svc.public_chat(query_text="build 1 bộ cho RTX 5090 cấu hình tốt nhất", session_id=sid2)
+            d1 = svc.public_chat(query_text="đổi card sang amd để tiết kiệm chi phí", session_id=sid2)
+            ab_d1 = svc.advisor.memory.get_state(sid2).active_build
+            self.assertEqual(ab_d1["parts"]["GPU"].gpu_series, "RX 9070 XT")
+            self.assertEqual(ab_d1["parts"]["CPU"].platform, "intel")
+            self.assertIn("RX 9070 XT", d1["answer"])
+
+            # Now explicitly switch CPU platform to AMD while keeping RX 9070 XT!
+            d2 = svc.public_chat(query_text="Đổi sang nền tảng CPU AMD cho cấu hình này đi", session_id=sid2)
+            ab_d2 = svc.advisor.memory.get_state(sid2).active_build
+            self.assertEqual(ab_d2["parts"]["CPU"].platform, "amd")
+            self.assertEqual(ab_d2["parts"]["GPU"].gpu_series, "RX 9070 XT")
+            self.assertIn("Ryzen", d2["answer"])
+        finally:
+            svc.close()
+
+
 if __name__ == "__main__":
     unittest.main()

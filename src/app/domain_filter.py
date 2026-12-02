@@ -9,22 +9,22 @@ from src.app.hardware_kb import fold_vi
 
 # Normalized folded-text domain lexicons
 PC_DOMAIN_TERMS: tuple[str, ...] = (
-    "gpu", "vga", "card do hoa", "card man hinh", "rtx", "gtx", "rx", "arc", "geforce", "radeon",
-    "cpu", "vi xu ly", "ryzen", "intel", "amd", "nvidia", "core ultra", "athlon", "threadripper",
+    "gpu", "vga", "card", "card roi", "card hinh", "card do hoa", "card man hinh", "rtx", "gtx", "rx", "arc", "geforce", "radeon", "doi do", "doi xanh",
+    "cpu", "chip", "vi xu ly", "ryzen", "intel", "amd", "nvidia", "core ultra", "athlon", "threadripper",
     "mainboard", "bo mach", "main", "socket", "chipset", "vrm", "lga1851", "lga1700", "lga1200", "am5", "am4",
     "ram", "ddr4", "ddr5", "ddr6", "gddr6", "gddr6x", "gddr7", "cudimm", "xmp", "expo", "dual channel", "single channel", "cl30", "cl36", "bus ram",
     "ssd", "hdd", "nvme", "m.2", "2230", "2280", "pcie", "sata", "o cung", "o dia", "toc do doc",
     "psu", "nguon", "watt", "tdp", "tbp", "cong suat", "80 plus", "12v-2x6", "12vhpwr", "atx 3", "daisy chain",
     "xung nhip", "boost", "kich thuoc", "chieu dai", "dau cam", "heatsink", "so nhan", "so luong",
-    "tan nhiet", "aio", "tan khi", "radiator", "keo tan nhiet", "thermal throttling", "undervolt", "fan curve",
-    "case", "vo may", "vo case", "airflow", "ap suat duong", "quat",
+    "tan nhiet", "tan", "aio", "tan khi", "radiator", "keo tan nhiet", "thermal throttling", "undervolt", "fan curve",
+    "case", "vo may", "vo case", "vo", "airflow", "ap suat duong", "quat",
     "pc", "may tinh", "bo may", "dan may", "linh kien", "cau hinh", "build", "rap may", "nang cap",
     "vram", "fps", "dlss", "fsr", "ray tracing", "cuda", "bottleneck", "nghen co chai",
-    "man hinh", "monitor", "144hz", "165hz", "240hz", "ips", "oled", "hdmi", "displayport",
+    "man hinh", "man", "monitor", "144hz", "165hz", "240hz", "ips", "oled", "hdmi", "displayport",
     "wifi", "wi-fi", "bluetooth", "card mang", "lan", "driver", "bios", "uefi", "windows",
     "bsod", "man hinh xanh", "khong len hinh", "quat quay", "ez debug", "sap nguon", "tieng bip", "keu bip",
     "ups", "bo luu dien", "chong set", "ve sinh pc", "overclock", "pcie x16", "f_panel", "standoff",
-    "gpu sag", "2nd-hand", "linh kien cu", "bao hanh", "ban phim co", "chuot gaming", "tay cam", "ngan sach",
+    "gpu sag", "2nd-hand", "linh kien cu", "bao hanh", "ban phim", "ban phim co", "chuot", "chuot gaming", "tai nghe", "tay cam", "ngan sach",
     "asus", "msi", "gigabyte", "zotac", "corsair", "seasonic", "kingston", "samsung", "crucial", "deepcool",
     "sapphire", "asrock", "noctua", "thermalright", "lian li", "nzxt", "colorful",
     "1080p", "full hd", "1440p", "2k", "4k", "game", "gaming", "do hoa", "render", "premiere", "blender",
@@ -79,15 +79,16 @@ OOD_BLOCK_PATTERNS: tuple[str, ...] = (
 
 FOLLOWUP_CUES: tuple[str, ...] = (
     "toi uu nhat", "cai toi uu", "chot luon", "chot ngay", "len ngay", "len luon",
-    "gia ma", "gia sao", "bao nhieu", "con nao", "re hon", "dat hon", "main nao",
+    "gia ma", "gia sao", "bao nhieu", "con nao", "re hon", "dat hon", "mem hon", "tiet kiem", "main nao",
     "nguon bao nhieu", "du khong", "du ko", "duoc khong", "duoc ko", "dc ko", "dc khong",
     "lap vua", "lap sao", "dung sao", "noi day", "cam vao dau", "lam gi tiep", "tiep theo",
-    "vua roi", "o tren", "cau hinh tren", "bo tren", "con do", "con nay", "cai do", "cai nay",
-    "mau do", "mau nay", "doi sang", "chuyen sang", "nang len", "giam xuong", "bo ra",
+    "vua roi", "vua nay", "o tren", "cau hinh tren", "bo tren", "con do", "con nay", "cai do", "cai nay", "con cu", "card cu",
+    "card khac", "con khac", "mau khac", "doi card", "thay card", "chuyen card", "ha card", "nang card",
+    "mau do", "mau nay", "doi sang", "chuyen sang", "chuyen qua", "doi qua", "nang len", "giam xuong", "ha xuong", "ha luon", "bo ra",
     "co nong khong", "co on khong", "on chua", "vi sao", "tai sao", "chi tiet", "giai thich",
     "sao khong lay", "sao khong chon", "sao chon", "doi cu", "doi moi",
-    "dau tien", "thu nhat", "thu hai", "thu ba", "re nhat", "manh nhat", "mac ma", "dat qua",
-    "ngan sach", "may mon", "con lai", "phan con lai", "bo sung", "thay doi", "tam ",
+    "dau tien", "thu nhat", "thu hai", "thu ba", "re nhat", "manh nhat", "tot nhat", "ngon nhat", "dang mua", "manh hon", "yeu hon", "mac ma", "dat qua",
+    "ben amd", "ben nvidia", "cua amd", "cua nvidia", "so voi", "ngan sach", "may mon", "con lai", "phan con lai", "bo sung", "thay doi", "tam ",
 )
 
 _VAGUE_STARTER_PHRASES: set[str] = {
