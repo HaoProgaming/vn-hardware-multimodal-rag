@@ -19,7 +19,6 @@ import base64
 import binascii
 from email.parser import BytesParser
 from email.policy import default as email_policy
-import gc
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -32,7 +31,8 @@ from src.app.storage_config import apply_storage_environment
 apply_storage_environment()
 
 from src.app.auth import AdminAuthManager
-from src.app.service import MultimodalAssistantService
+from src.app.service import InvalidImageError, MultimodalAssistantService
+from src.utils.reproducibility import set_global_seed
 
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -307,6 +307,8 @@ def create_standalone_server(
                         session_id=session_id,
                     )
                     self._send_json(payload)
+                except InvalidImageError as exc:
+                    self._send_json({"error": str(exc)}, code=422)
                 except Exception as exc:
                     self._send_json({"error": f"Lỗi xử lý truy vấn: {exc}"}, code=500)
                 return
@@ -400,15 +402,19 @@ def create_standalone_server(
                 except ValueError as exc:
                     self._send_json({"error": str(exc)}, code=400)
                     return
-                payload = service.chat(
-                    query_text=query_text,
-                    image_bytes=img_b,
-                    image_filename=img_n,
-                    audio_bytes=aud_b,
-                    audio_filename=aud_n,
-                    session_id=session_id,
-                    system_variant=system_variant,
-                )
+                try:
+                    payload = service.chat(
+                        query_text=query_text,
+                        image_bytes=img_b,
+                        image_filename=img_n,
+                        audio_bytes=aud_b,
+                        audio_filename=aud_n,
+                        session_id=session_id,
+                        system_variant=system_variant,
+                    )
+                except InvalidImageError as exc:
+                    self._send_json({"error": str(exc)}, code=422)
+                    return
                 self._send_json(payload)
                 return
 
@@ -505,6 +511,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    set_global_seed(42)
     bind_host = "0.0.0.0" if args.lan else args.host
     server, service, auth = create_standalone_server(
         host=bind_host, port=args.port, mode=args.mode, portal=args.portal
@@ -517,15 +524,8 @@ def main() -> int:
             gpu_role=args.warmup_role,
             verbose=True,
         )
-        print(f"[Startup Preload] HOÀN TẤT trong {report['total_ms']} ms — SẴN SÀNG PHẢN HỒI TỨC THÌ (0s CHỜ)!")
-    elif args.mode == "live_engine":
-        gc.collect()
-        try:
-            pipe_p = service._pipelines["P"]
-            pipe_p._get_engine(pipe_p.fast_text_role).load()
-            print("[LiveEngine] Pre-loaded fast_text model on startup.")
-        except Exception as exc:
-            print(f"[LiveEngine] Startup pre-load skipped ({exc!r}); will load on demand.")
+        statuses = ", ".join(f"{stage}={data['status']}" for stage, data in report['stages'].items())
+        print(f"[Startup Preload] {report['total_ms']} ms ({statuses})")
     lan_ips = detect_lan_ipv4_addresses() if bind_host == "0.0.0.0" else []
     display_hosts = ["127.0.0.1"] + lan_ips if bind_host == "0.0.0.0" else [bind_host]
 

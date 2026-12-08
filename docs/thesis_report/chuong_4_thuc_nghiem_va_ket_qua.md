@@ -110,3 +110,11 @@ Kiểm thử trên `50` câu truy vấn phần cứng pha trộn thuật ngữ V
 Hệ thống nguyên mẫu được đóng gói tại `src/app/` gồm `MultimodalAssistantService`, `TelemetryStore`, `FastAPI` (`POST /api/v1/chat`, `GET /api/v1/health`, `GET /api/v1/telemetry`), `standalone_server.py` (chạy trực tiếp bằng Python stdlib không cần cài thêm thư viện web), và giao diện HTML/JS [index.html](file:///e:/vn-hardware-multimodal-rag/src/app/static/index.html) hỗ trợ kéo thả ảnh, chuyển đổi cấu hình `P/B1/B2/B0`, thẻ trích dẫn `[Doc_ID]`, Web Speech API mic tiếng Việt và biểu đồ độ trễ 4 pha theo thời gian thực.
 
 - **Đo kiểm định phụ trợ (WP6.1 & WP6.2):** Đã xuất sẵn bộ đánh giá mù `100` mẫu phân tầng (`40 T1, 40 T2, 20 T3`) cho 2 người chấm độc lập tại `experiments/WP6_2_human_eval/blind_eval_100_rater_{A,B}.csv` (kiểm chứng hàm `cohen_kappa_score`: `1.0` đồng thuận tuyệt đối, `0.6875` đồng thuận một phần).
+
+## 4.8. Kiểm thử nhánh nhận diện GPU theo ảnh tham chiếu
+
+Kiểm thử chức năng gồm ưu tiên SKU duy nhất đọc từ tem, giữ riêng các phiên bản dùng chung ảnh, yêu cầu ảnh tem khi chỉ có bằng chứng ngoại hình và bỏ qua chỉ mục khi bản kê đã thay đổi. Các kiểm thử này chạy riêng với đánh giá B0/B1/B2/P.
+
+Trong lần chạy `python -m scripts.smoke_gpu_reference` trên cấu hình RTX 3050, chỉ mục gồm **2.677 ảnh khác nhau theo pixel**, liên kết với **658 mục GPU**. Khi tải lên bản JPEG đã đổi kích thước của một ảnh tham chiếu, mẫu MSI RTX 5080 Ventus 3X OC Black đứng đầu danh sách ba ứng viên. Chatbot yêu cầu tem P/N hoặc ảnh GPU-Z để xác nhận. Tệp `experiments/gpu_reference_smoke.json` lưu ứng viên, độ trễ và cấu hình. Ảnh truy vấn là bản biến đổi của ảnh trong kho, nên kết quả này chỉ xác nhận luồng ứng dụng hoạt động.
+
+Đánh giá độ chính xác cần một tập ảnh chụp độc lập có SKU xác minh từ tem hoặc GPU-Z. Tập ảnh nên gồm các cặp 4060/4060 Ti cùng thiết kế tản nhiệt, các bản khác dung lượng VRAM và GPU ngoài kho. Loại ảnh trùng hoặc gần trùng giữa kho tham chiếu và tập đánh giá. Báo cáo Recall@1/3, tỷ lệ xác nhận SKU đúng trong các ca hệ thống chốt, tỷ lệ yêu cầu thêm bằng chứng và độ trễ trên từng cấu hình máy. So sánh truy xuất ảnh, OCR và phương án kết hợp trên cùng tập để thấy tác động của từng nguồn bằng chứng.

@@ -1258,14 +1258,25 @@
         titleEl.textContent = item.product_name;
         const specEntries = Object.entries(item.specs || {});
         const rowsHtml = specEntries.length
-          ? `<div class="md-table-wrap"><table class="md-table"><thead><tr><th>Thông số kỹ thuật</th><th>Giá trị chuẩn hãng</th></tr></thead><tbody>${specEntries.map(([k, v]) => `<tr><td><strong>${escapeHtml(k)}</strong></td><td>${escapeHtml(v)}</td></tr>`).join("")}</tbody></table></div>`
+          ? `<div class="md-table-wrap"><table class="md-table"><thead><tr><th>Thông số kỹ thuật</th><th>Dữ liệu trong kho</th></tr></thead><tbody>${specEntries.map(([k, v]) => `<tr><td><strong>${escapeHtml(k)}</strong></td><td>${escapeHtml(v)}</td></tr>`).join("")}</tbody></table></div>`
           : `<p>${escapeHtml(item.key_summary || "")}</p>`;
+
+        const source = item.price_source;
+        const labels = {
+          exact: "Giá niêm yết đã ghi nhận",
+          comparable: "Ước tính từ mẫu tương đương",
+          estimate: "Ước tính để dự trù ngân sách"
+        };
+        const details = source && /^https:\/\//i.test(source.url)
+          ? `<p><a href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.retailer)}</a> · ${escapeHtml(source.checked_on)}${item.price_status === "comparable" ? ` · ${escapeHtml(source.matched_product)}` : ""}</p>`
+          : "";
 
         bodyEl.innerHTML = `
           <div class="spec-price-bar">
-            <span style="font-size:0.82rem;color:var(--muted);">Giá tham khảo thị trường VN 2026</span>
+            <span style="font-size:0.82rem;color:var(--muted);">${labels[item.price_status] || labels.estimate}</span>
             <span class="spec-price-val">${escapeHtml(item.est_price_formatted)}</span>
           </div>
+          ${details}
           ${rowsHtml}
         `;
         askBtn.onclick = () => {

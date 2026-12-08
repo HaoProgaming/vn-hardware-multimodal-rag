@@ -28,7 +28,7 @@ inference:
     text_llm: "Qwen/Qwen2.5-1.5B-Instruct-AWQ"       # Nhẹ cho test local; hoặc Qwen2.5-3B-Instruct-AWQ
     vqe_vlm: "Qwen/Qwen2.5-VL-3B-Instruct-AWQ"       # Pha 2 VQE (Edge Stress-Test)
     grounded_vlm: "Qwen/Qwen2.5-VL-3B-Instruct-AWQ"  # Pha 4 trên 4GB VRAM (ghi rõ khi báo cáo Edge Study)
-    vlm_vision_max_pixels: 401408                    # ~512*28*28 để giữ peak VRAM dưới 4GB
+    vlm_vision_max_pixels: 301056                    # 384*28*28, chừa VRAM cho phần sinh trên GPU 4GB
 
 router:
   model_name: "uitnlp/visobert"
@@ -54,6 +54,7 @@ retrieval:
 stt:
   model_name: "vinai/PhoWhisper-small"  # Bản small cho test local nhẹ; bản medium dùng trên 3090
   device: "cpu"
+  preload_model: false              # Chỉ nạp khi có audio để giảm Windows commit lúc khởi động
 
 reproducibility:
   seed: 42

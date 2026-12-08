@@ -196,6 +196,7 @@ class ProposedSystemPipeline:
         mode: str = "local_verify",
         use_hf_retriever: bool = False,
         router_checkpoint_dir: Path | str | None = "models/router_local_v1",
+        verify_windows_labels: bool = False,
     ) -> None:
         base_cfg_path = Path(config_path or (PROJECT_ROOT / "configs/p_proposed_system.yaml"))
         self.config = deep_merge_dict(load_yaml(base_cfg_path), overrides)
@@ -261,6 +262,7 @@ class ProposedSystemPipeline:
             vqe_config=self.config.get("vqe", {}),
             mode=self.mode,
             model_role=self.vqe_role,
+            verify_windows_labels=verify_windows_labels,
         )
 
         ret_cfg = self.config.get("retrieval", {})
@@ -271,11 +273,16 @@ class ProposedSystemPipeline:
             self.config.get("prompts", {}).get("grounded_system", "")
         )
 
-        models_cfg = self.hardware_profile.get("inference", {}).get("models", {})
+        inference_cfg = self.hardware_profile.get("inference", {})
+        models_cfg = inference_cfg.get("models", {})
         self.model_name = str(models_cfg.get(self.grounded_role, "Qwen/Qwen2.5-VL-7B-Instruct"))
         self.fast_model_name = str(models_cfg.get(self.fast_text_role, "Qwen/Qwen2.5-7B-Instruct"))
-        self.quantization = str(
-            self.hardware_profile.get("inference", {}).get("quantization", "bfloat16")
+        self.quantization = str(inference_cfg.get("quantization", "bfloat16"))
+        self._reuse_visual_engine = (
+            inference_cfg.get("backend", "transformers_4bit") == "transformers_4bit"
+            and bool(inference_cfg.get("sequential_offload"))
+            and bool(models_cfg.get(self.vqe_role))
+            and models_cfg.get(self.vqe_role) == models_cfg.get(self.grounded_role)
         )
         self._engines: dict[str, BaseInferenceEngine] = {}
 
@@ -289,6 +296,9 @@ class ProposedSystemPipeline:
             self.vqe._engine = None
 
     def _get_engine(self, role: str) -> BaseInferenceEngine:
+        if self._reuse_visual_engine and role in (self.vqe_role, self.grounded_role):
+            self._unload_other_engines(keep_role=self.vqe_role)
+            return self.vqe._get_engine()
         if self.hardware_profile.get("inference", {}).get("sequential_offload", False):
             self._unload_other_engines(keep_role=role)
         if role not in self._engines:
@@ -513,6 +523,7 @@ class ProposedSystemPipeline:
         )
         active_role = self.fast_text_role if use_fast_text_branch else self.grounded_role
         active_model_name = self.fast_model_name if use_fast_text_branch else self.model_name
+        active_quantization = self.quantization
 
         # Phase 4: Grounded Generation
         with tracker.track_phase("gen"):
@@ -529,13 +540,21 @@ class ProposedSystemPipeline:
                     if (self.pass_image_to_generation and not use_fast_text_branch)
                     else None
                 )
-                answer = self._get_engine(active_role).generate(
+                engine = self._get_engine(active_role)
+                answer = engine.generate(
                     system_prompt=self.grounded_system_prompt,
                     user_prompt=user_prompt,
                     image_path=gen_image,
                     max_new_tokens=self.max_new_tokens,
                     temperature=self.temperature,
                 )
+                active_model_name = getattr(engine, "resolved_model_name", active_model_name)
+                if "-AWQ" in active_model_name and hasattr(engine, "resolved_model_name"):
+                    active_quantization = "awq_4bit"
+                elif getattr(getattr(engine, "_model", None), "is_loaded_in_4bit", False):
+                    active_quantization = "nf4_4bit"
+                elif hasattr(engine, "resolved_model_name"):
+                    active_quantization = "float16"
             else:
                 answer = self._synthesize_local_grounded_answer(
                     query_text=query_text,
@@ -567,5 +586,5 @@ class ProposedSystemPipeline:
             "latency_vram": latency_dict,
             "execution_mode": self.mode,
             "model_name": active_model_name,
-            "quantization": self.quantization,
+            "quantization": active_quantization,
         }

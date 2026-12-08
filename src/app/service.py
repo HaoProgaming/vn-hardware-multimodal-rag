@@ -10,8 +10,11 @@ Provides thread-safe orchestration across:
 from __future__ import annotations
 
 from collections import deque
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from io import BytesIO
 import json
+import logging
 import os
 from pathlib import Path
 import struct
@@ -20,6 +23,9 @@ import tempfile
 import threading
 import time
 from typing import Any
+from zipfile import BadZipFile
+
+from PIL import Image
 
 from src.app.storage_config import (
     apply_storage_environment,
@@ -32,6 +38,7 @@ from src.app.storage_config import (
 _BOOT_STORAGE_CFG = apply_storage_environment()
 
 from src.app.smart_advisor import SmartHardwareAdvisor
+from src.app import gpu_image_search
 from src.app.stt_whisper import VietnameseHardwareSTT
 from src.inference.baseline_pipelines import (
     BaselineB0Pipeline,
@@ -42,6 +49,13 @@ from src.inference.proposed_pipeline import ProposedSystemPipeline
 from src.retrieval.hybrid_retriever import HybridRetriever
 from src.utils.hardware import PROJECT_ROOT, detect_hardware_profile, load_yaml
 from src.utils.reproducibility import compute_sha256, verify_frozen_test_set
+
+logger = logging.getLogger(__name__)
+
+
+class InvalidImageError(ValueError):
+    """An uploaded image could not be decoded or exceeds the supported size."""
+
 
 
 class TelemetryStore:
@@ -262,6 +276,8 @@ class MultimodalAssistantService:
         self.use_hf_retriever = use_hf_retriever
         self.enable_web_search = bool(enable_web_search)
         self._lock = threading.Lock()
+        self._sessions_lock = threading.Lock()
+        self._session_turns: dict[str, tuple[threading.Lock, int]] = {}
         self.warmup_report: dict[str, Any] = {"warmed_up": False, "total_ms": 0.0, "stages": {}}
 
         eff_tel = telemetry_path if telemetry_path != "experiments/app_telemetry.jsonl" else self.storage_config.telemetry_jsonl
@@ -297,11 +313,13 @@ class MultimodalAssistantService:
                 mode=self.mode,
                 use_hf_retriever=self.use_hf_retriever,
                 router_checkpoint_dir=self.storage_config.router_checkpoint_dir,
+                verify_windows_labels=self.mode == "live_engine",
             )
         }
         self.advisor = SmartHardwareAdvisor(
             retriever=self.retriever,
             enable_web_search=self.enable_web_search,
+            retrieval_lock=self._lock,
         )
 
     def warmup_all(
@@ -315,7 +333,8 @@ class MultimodalAssistantService:
         import gc
 
         st_cfg = self.storage_config
-        eff_stt = st_cfg.preload_stt_model if preload_stt is None else bool(preload_stt)
+        profile_preloads_stt = self.hardware_profile.get("stt", {}).get("preload_model", True)
+        eff_stt = st_cfg.preload_stt_model and profile_preloads_stt if preload_stt is None else preload_stt
         eff_gpu = st_cfg.preload_gpu_llm if preload_gpu_llm is None else bool(preload_gpu_llm)
         eff_role = str(gpu_role or st_cfg.gpu_warmup_role or "text_llm")
 
@@ -715,6 +734,25 @@ class MultimodalAssistantService:
                 pos = nxt
         yield ("done", payload)
 
+    @contextmanager
+    def _session_turn(self, session_id: str):
+        with self._sessions_lock:
+            if session_id in self._session_turns:
+                lock, users = self._session_turns[session_id]
+            else:
+                lock, users = threading.Lock(), 0
+            self._session_turns[session_id] = (lock, users + 1)
+        try:
+            with lock:
+                yield
+        finally:
+            with self._sessions_lock:
+                _, users = self._session_turns[session_id]
+                if users == 1:
+                    del self._session_turns[session_id]
+                else:
+                    self._session_turns[session_id] = (lock, users - 1)
+
     def chat(
         self,
         query_text: str = "",
@@ -727,6 +765,60 @@ class MultimodalAssistantService:
         record_history: bool = False,
     ) -> dict[str, Any]:
         """Handles multimodal user query (text + optional image + optional audio)."""
+        sid = session_id or "default"
+        with self._session_turn(sid):
+            return self._chat_in_session(query_text, image_bytes, image_filename, audio_bytes, audio_filename,
+                                         sid, system_variant, record_history)
+
+    def _add_gpu_reference_matches(self, image: Path, query: str, result: dict[str, Any]) -> None:
+        if result.get("route_state") != "VISUAL_REQUIRED":
+            return
+        vqe = result.get("vqe") or {}
+        label = vqe.get("label_text")
+        if not label and result.get("execution_mode", self.mode) == "local_verify":
+            label = " ".join(str(vqe[field]) for field in ("ocr_text", "model_code") if vqe.get(field))
+        series = set(self.advisor._extract_series_mentions(label)) if label else set()
+        component = str(vqe.get("component_type") or "").casefold().replace("_", " ")
+        exact = self.advisor._visual_gpu_skus(label) if label else {}
+        gpu_terms = ("gpu", "graphics card", "card đồ họa", "card màn hình", "vga")
+        cue = component or query.casefold()
+        if not exact and not series and not any(
+            kind in cue for kind in gpu_terms
+        ):
+            return
+        result["gpu_reference_checked"] = True
+        if label:
+            result["gpu_ocr_text"] = label
+        if exact:
+            return
+        started = time.perf_counter()
+        try:
+            result["gpu_reference_candidates"] = gpu_image_search.search(
+                image, self.storage_config.root_dir / gpu_image_search.INDEX_NAME,
+                PROJECT_ROOT / "data/raw_specs/product_images/manifest.jsonl",
+                self.storage_config.hf_cache_dir / "hub", series=series,
+            )
+        except FileNotFoundError:
+            return
+        except (ImportError, OSError, ValueError, RuntimeError, KeyError, MemoryError, BadZipFile, EOFError):
+            logger.warning("GPU reference index unavailable", exc_info=True)
+        finally:
+            elapsed = round((time.perf_counter() - started) * 1000, 2)
+            result.setdefault("latency_vram", {}).setdefault("extra_phases_ms", {})["gpu_image_search"] = elapsed
+            if "t_total_ms" in result["latency_vram"]:
+                result["latency_vram"]["t_total_ms"] = round(result["latency_vram"]["t_total_ms"] + elapsed, 2)
+
+    def _chat_in_session(
+        self,
+        query_text: str,
+        image_bytes: bytes | None,
+        image_filename: str | None,
+        audio_bytes: bytes | None,
+        audio_filename: str | None,
+        session_id: str,
+        system_variant: str,
+        record_history: bool,
+    ) -> dict[str, Any]:
         tmp_files: list[str] = []
         try:
             effective_query = (query_text or "").strip()
@@ -757,6 +849,13 @@ class MultimodalAssistantService:
 
             img_path: str | None = None
             if image_bytes:
+                try:
+                    with Image.open(BytesIO(image_bytes)) as uploaded:
+                        if uploaded.width * uploaded.height > 25_000_000:
+                            raise InvalidImageError("Ảnh vượt giới hạn 25 megapixel. Bạn gửi ảnh nhỏ hơn nhé.")
+                        uploaded.load()
+                except (OSError, Image.DecompressionBombError) as exc:
+                    raise InvalidImageError("Không đọc được tệp ảnh. Bạn thử gửi lại ảnh JPEG hoặc PNG nhé.") from exc
                 suffix = Path(image_filename or "upload.png").suffix or ".png"
                 fd, tmp_img = tempfile.mkstemp(
                     suffix=suffix,
@@ -774,21 +873,20 @@ class MultimodalAssistantService:
             was_rewritten = False
             generation = {
                 "advisor_calls": 0, "advisor_completed": 0, "latency_ms": 0.0,
-                "peak_vram_gb": None, "fallback": None,
+                "peak_vram_gb": None, "fallback": None, "gpu_wait_ms": 0.0,
             }
-            with self._lock:
-                pipe = self._get_pipeline(variant)
-                advisor_res: dict[str, Any] | None = None
-                if variant == "P" and img_path is None:
-                    standalone_query, was_rewritten = self.advisor.memory.rewrite_query_if_needed(
-                        session_id or "default",
-                        effective_query,
-                    )
-                    llm_fn = None
-                    if self.mode == "live_engine":
-                        def _call_fast_llm(sys_p: str, usr_p: str, max_tok: int) -> str:
+            advisor_res: dict[str, Any] | None = None
+            if variant == "P" and img_path is None:
+                standalone_query, was_rewritten = self.advisor.memory.rewrite_query_if_needed(session_id, effective_query)
+                llm_fn = None
+                if self.mode == "live_engine":
+                    def _call_fast_llm(sys_p: str, usr_p: str, max_tok: int) -> str:
+                        waiting = time.perf_counter()
+                        with self._lock:
                             import torch
 
+                            generation["gpu_wait_ms"] += round((time.perf_counter() - waiting) * 1000, 2)
+                            pipe = self._get_pipeline(variant)
                             generation["advisor_calls"] += 1
                             started = time.perf_counter()
                             if torch.cuda.is_available():
@@ -816,20 +914,19 @@ class MultimodalAssistantService:
                                 if torch.cuda.is_available():
                                     peak = round(torch.cuda.max_memory_allocated() / 1024**3, 4)
                                     generation["peak_vram_gb"] = max(peak, generation["peak_vram_gb"] or 0)
-                        llm_fn = _call_fast_llm
-                    advisor_res = self.advisor.try_handle(
-                        query_text=standalone_query,
-                        session_id=session_id or "default",
-                        mode=self.mode,
-                        llm_callable=llm_fn,
-                    )
+                    llm_fn = _call_fast_llm
+                advisor_res = self.advisor.try_handle(standalone_query, session_id, self.mode, llm_callable=llm_fn)
 
-                if advisor_res is not None:
-                    result = advisor_res
-                    if generation["fallback"] is None:
-                        generation["fallback"] = result.get("generation_fallback")
-                    suggestions = list(result.get("suggestions", []))
-                else:
+            if advisor_res is not None:
+                result = advisor_res
+                if generation["fallback"] is None:
+                    generation["fallback"] = result.get("generation_fallback")
+                suggestions = list(result.get("suggestions", []))
+            else:
+                waiting = time.perf_counter()
+                with self._lock:
+                    generation["gpu_wait_ms"] = round((time.perf_counter() - waiting) * 1000, 2)
+                    pipe = self._get_pipeline(variant)
                     try:
                         result = pipe.run_query(query_text=standalone_query, image_path=img_path)
                     except (RuntimeError, OSError, MemoryError) as exc:
@@ -867,12 +964,11 @@ class MultimodalAssistantService:
                                 session_id or "default",
                                 result,
                             )
-                        else:
-                            suggestions = self.advisor.postprocess_multimodal_result(
-                                effective_query,
-                                session_id or "default",
-                                result,
-                            )
+                if variant == "P" and img_path is not None:
+                    self._add_gpu_reference_matches(Path(img_path), effective_query, result)
+                    suggestions = self.advisor.postprocess_multimodal_result(
+                        effective_query, session_id or "default", result,
+                    )
 
             citations = (
                 []
@@ -928,6 +1024,7 @@ class MultimodalAssistantService:
                 "router_confidence": result.get("router_confidence"),
                 "blur_score": result.get("blur_score"),
                 "vqe": result.get("vqe"),
+                "gpu_reference_candidates": result.get("gpu_reference_candidates", []),
                 "enriched_query": result.get("enriched_query"),
                 "answer": result["answer"],
                 "citations": citations,
@@ -952,6 +1049,12 @@ class MultimodalAssistantService:
                     "rewritten_query": standalone_query[:120],
                     "query_rewritten": was_rewritten,
                     "context_source": ctx_source,
+                    "hardware_profile": payload["hardware_profile"],
+                    "execution_mode": result.get("execution_mode", self.mode),
+                    "model_name": result.get("model_name"),
+                    "quantization": result.get("quantization"),
+                    "verified_visual_model": result.get("verified_visual_model"),
+                    "visual_retrieved_doc_ids": result.get("visual_retrieved_doc_ids"),
                     "generation": generation,
                     "top_rerank_score": top_rerank,
                     "approx_context_tokens": ctx_tokens,

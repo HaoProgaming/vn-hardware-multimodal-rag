@@ -8,8 +8,6 @@ Provides 100% endpoint parity with `standalone_server.py`:
   `GET /api/v1/admin/figures/{filename}`, `POST /api/v1/admin/playground`).
 """
 
-from __future__ import annotations
-
 import base64
 from contextlib import asynccontextmanager
 import json
@@ -22,7 +20,8 @@ from src.app.storage_config import apply_storage_environment
 apply_storage_environment()
 
 from src.app.auth import AdminAuthManager
-from src.app.service import MultimodalAssistantService
+from src.app.service import InvalidImageError, MultimodalAssistantService
+from src.utils.reproducibility import set_global_seed
 
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -40,6 +39,7 @@ def create_app(
     from fastapi import FastAPI, File, Form, Request, UploadFile
     from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 
+    set_global_seed(42)
     service = MultimodalAssistantService(
         mode=mode,
         hardware_profile_name=hardware_profile_name,
@@ -66,9 +66,15 @@ def create_app(
         version="2.1.0",
         description="Web 1 Public Q&A Chatbot (SSE Streaming + Catalog) + Web 2 Authenticated Technical Portal.",
         lifespan=_lifespan,
+        # The app records its own telemetry. Disable FastAPI's optional OpenTelemetry logs.
+        telemetry={"logs": False},
     )
     app.state.service = service
     app.state.auth = auth
+
+    @app.exception_handler(InvalidImageError)
+    async def _invalid_image(_request: Request, exc: InvalidImageError) -> JSONResponse:
+        return JSONResponse({"error": str(exc)}, status_code=422)
 
     @app.middleware("http")
     async def _security_headers_middleware(request: Request, call_next: Any) -> Any:
@@ -93,16 +99,16 @@ def create_app(
             aud_n = str(data.get("audio_filename", "audio.wav")) if aud_b else None
             return q, sid, var, img_b, img_n, aud_b, aud_n
 
-        form = await request.form()
-        q = str(form.get("query_text") or "")
-        sid = str(form.get("session_id") or "default")
-        var = str(form.get("system_variant") or "P")
-        img_field = form.get("image")
-        aud_field = form.get("audio")
-        img_b = await img_field.read() if hasattr(img_field, "read") else None
-        img_n = getattr(img_field, "filename", None) if img_b else None
-        aud_b = await aud_field.read() if hasattr(aud_field, "read") else None
-        aud_n = getattr(aud_field, "filename", None) if aud_b else None
+        async with request.form() as form:
+            q = str(form.get("query_text") or "")
+            sid = str(form.get("session_id") or "default")
+            var = str(form.get("system_variant") or "P")
+            img_field = form.get("image")
+            aud_field = form.get("audio")
+            img_b = await img_field.read() if hasattr(img_field, "read") else None
+            img_n = getattr(img_field, "filename", None) if img_b else None
+            aud_b = await aud_field.read() if hasattr(aud_field, "read") else None
+            aud_n = getattr(aud_field, "filename", None) if aud_b else None
         return q, sid, var, (img_b or None), img_n, (aud_b or None), aud_n
 
     def _check_admin(request: Request) -> bool:

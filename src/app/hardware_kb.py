@@ -1618,6 +1618,11 @@ class ExpertPlaybookEngine:
             return False
         if _GREETING_RE.match(q_fold):
             return True
+        if re.fullmatch(
+            r"(?:xin )?chao (?:ad|minh|ban)[,!. ]+(?:tui|minh|em|toi) (?:mu cong nghe|moi tim hieu(?: pc)?|chua biet gi ve pc)(?: (?:a|nha))?[!?. ]*",
+            q_fold,
+        ):
+            return True
         if len(q_fold.split()) <= 8 and any(
             g in q_fold
             for g in ("ban lam duoc gi", "ban ho tro duoc gi", "huong dan su dung chatbot", "ban giup duoc gi")
@@ -1668,6 +1673,77 @@ class ExpertPlaybookEngine:
 def beginner_hardware_answer(query: str, previous_topic: str = "") -> tuple[str, str] | None:
     """Resolve basic definitions and first-response troubleshooting before open QA."""
     text = fold_vi(query)
+    if re.search(r"\bddr6\b", text) and re.search(r"\b(?:co|da|gan vo|lap vao|ra mat)\b", text) and not re.search(r"\b(?:doi sang|nang len|build|chuyen sang)\b", text):
+        return "memory", (
+            "DDR6 đang được phát triển. Với máy bàn hiện nay, hãy chọn DDR4 hoặc DDR5 đúng theo thông số khe RAM trên bo mạch. "
+            "GDDR6 ghi trên card đồ họa là bộ nhớ của GPU và không cắm vào khe RAM của bo mạch."
+        )
+    if re.search(r"\b(?:khong co|khong can|bo) card(?: do hoa)? roi\b", text) and re.search(
+        r"\b(?:chay duoc|co chay|len hinh|xuat hinh|van phong)\b", text,
+    ):
+        return "office_graphics", (
+            "Máy có thể chạy và xuất hình bằng đồ họa tích hợp (iGPU) nếu CPU có iGPU và bo mạch có cổng hình tương ứng. "
+            "Khi đó hãy cắm màn hình vào bo mạch. Với CPU không có iGPU, cần card đồ họa rời để xuất hình."
+        )
+    if re.search(r"\bvan phong\b", text) and re.search(r"\b(?:khong can|co can) card(?: do hoa)? roi\b", text):
+        return "office_graphics", (
+            "Word, Excel, duyệt web và họp online thường chạy tốt với đồ họa tích hợp của CPU. "
+            "Kiểm tra CPU cụ thể có iGPU và bo mạch có cổng hình phù hợp. Nếu CPU không có iGPU, máy vẫn cần card rời để xuất hình."
+        )
+    if re.search(r"\b(?:premiere|photoshop)\b", text) and re.search(r"\bram\b", text) and re.search(r"\b(?:gpu|card)\b", text):
+        return "creator", (
+            "Với Photoshop và Premiere, RAM giúp giữ nhiều ảnh, lớp và ứng dụng mở cùng lúc. GPU hỗ trợ các hiệu ứng và tác vụ video có tăng tốc phần cứng. "
+            "Nếu máy thường đầy 16 GB RAM, cân nhắc lên 32 GB trước. Với video 4K hoặc nhiều hiệu ứng, kiểm tra GPU và VRAM cùng CPU, codec và dung lượng SSD."
+        )
+    if re.search(r"\bram\b.*\b\d+\s*gb\b.*\b(?:chi hien|chi nhan|chi co)\b.*\b\d+\s*gb\b", text):
+        return "memory", (
+            "Mở Task Manager → Performance → Memory và kiểm tra dung lượng BIOS nhận. "
+            "Nếu BIOS cũng nhận thiếu, tắt máy và rút điện trước khi gắn lại RAM. Thử từng thanh ở khe được sách hướng dẫn khuyến nghị, thường là A2. "
+            "Nếu BIOS nhận đủ, xem mục Hardware reserved trong Windows và phân biệt tổng dung lượng với lượng RAM còn trống."
+        )
+    if re.search(r"\b(?:cpu|bo xu ly) (?:la gi|dung de lam gi|de lam gi)\b", text):
+        return "cpu", (
+            "CPU là bộ xử lý chính của máy tính. Khi bạn mở Word, gõ chữ hay chạy game, CPU thực hiện các lệnh của chương trình. "
+            "RAM giữ dữ liệu đang dùng để CPU lấy nhanh, còn SSD lưu tài liệu và chương trình khi tắt máy."
+        )
+    if re.search(r"\b16\s*gb\b", text) and re.search(r"\b(?:du|on)\b", text) and re.search(
+        r"\b(?:word|excel|hoc online)\b", text
+    ) and re.search(r"\b(?:ram|tab|trinh duyet)\b", text):
+        return "memory", (
+            "RAM 16 GB thường đủ để học, dùng Word và mở khoảng 10 tab web. "
+            "Nếu máy chậm, mở Task Manager → Performance → Memory để xem RAM có thường gần đầy không. "
+            "Một số tab nặng, cuộc gọi video hoặc chương trình chạy nền có thể làm mức sử dụng cao hơn."
+        )
+    if re.search(r"\b(?:hoc online|hop online|goi video)\b", text) and all(re.search(pattern, text) for pattern in (
+        r"\b(?:webcam|camera)\b", r"\b(?:mic|micro)\b", r"\b(?:mua|uu tien)\b",
+    )):
+        return "peripherals", (
+            "Thử webcam và mic có sẵn trước, hoặc tai nghe có mic nếu bạn đã có. "
+            "Nếu người khác khó nghe bạn, ưu tiên mic. Nếu lớp yêu cầu bật hình mà máy thiếu camera hoặc hình quá mờ, ưu tiên webcam. "
+            "Bạn có thể thử cả hai trong phần kiểm tra âm thanh và hình ảnh của ứng dụng học."
+        )
+    if re.search(r"\bryzen\s+5\s+7600x?\b", text) and re.search(r"\bh610\b", text):
+        return "compatibility", (
+            "Không lắp được. CPU này dùng socket AMD AM5. Bo mạch H610 dùng socket Intel LGA1700. "
+            "Hãy tra danh sách CPU được hỗ trợ của bo mạch AM5 dự định mua, chẳng hạn một mẫu dùng chipset B650."
+        )
+    if re.search(r"\b(?:gan|lap|thay) ram\b", text) and re.search(r"\b(?:thao nguon|rut dien|ngat dien|tat may|tat nguon)\b", text):
+        return "memory", (
+            "Bạn chỉ cần tắt máy hoàn toàn, gạt công tắc bộ nguồn về 0 nếu có và rút dây điện trước khi gắn RAM. "
+            "Có thể để bộ nguồn trong thùng máy. Canh đúng rãnh RAM trước khi ấn xuống khe."
+        )
+    if re.search(r"\bxmp\b", text) and re.search(r"\b(?:la gi|bat|on dinh|hai may)\b", text):
+        return "memory", (
+            "XMP là hồ sơ ép xung RAM do hãng lưu sẵn, để BIOS áp dụng tốc độ và điện áp đặt trước. "
+            "Mức đó có ổn định hay không còn tùy CPU, bo mạch và số thanh RAM. Nếu máy lỗi hoặc không khởi động sau khi bật, "
+            "hãy tắt XMP trong BIOS hoặc làm theo hướng dẫn đặt lại BIOS của bo mạch."
+        )
+    if re.search(r"\b80\s*plus\s+gold\b", text) and re.search(r"\b(?:chat luong|chac chan|co phai)\b", text):
+        return "psu", (
+            "80 Plus Gold xác nhận hiệu suất chuyển đổi điện ở các mức tải theo bài đo của chứng nhận. "
+            "Chứng nhận này không đủ để kết luận chất lượng của cả bộ nguồn. Hãy xem đánh giá đúng model về độ ổn định điện áp, "
+            "mạch bảo vệ, công suất và đầu cắm phù hợp với cấu hình."
+        )
     if re.search(r"\b(?:mui khet|khoi|tia lua)\b", text) and (
         previous_topic == "troubleshooting" or re.search(r"\b(?:may|pc|laptop|nguon|o cam)\b", text)
     ):
@@ -1676,7 +1752,17 @@ def beginner_hardware_answer(query: str, previous_topic: str = "") -> tuple[str,
             "Nếu thấy lửa, khói nhiều hoặc ổ cắm nóng, đừng chạm vào thiết bị. Rời khỏi khu vực và gọi cứu hỏa nếu có cháy. "
             "Đừng bật máy lại hoặc mở bộ nguồn. Nhờ kỹ thuật viên kiểm tra trước khi dùng tiếp."
         )
-    if re.search(r"\b(?:man(?: hinh)? den|mat hinh|khong len hinh)\b", text) and re.search(
+    no_display = re.search(r"\b(?:man(?: hinh)? den|mat hinh|khong len hinh|khong co tin hieu)\b", text)
+    if no_display and not re.search(r"\b(?:bip|beep)\b", text) and re.search(
+        r"\b(?:moi (?:rap|lap)|(?:rap|lap) (?:xong|may xong|pc xong))\b", text
+    ):
+        return "troubleshooting", (
+            "Kiểm tra màn hình đã chọn đúng cổng HDMI hoặc DisplayPort. Nếu có card đồ họa rời, cắm dây hình vào cổng trên card. "
+            "Nếu chưa lên hình, tắt máy, gạt công tắc nguồn về 0 và rút điện trước khi kiểm tra dây nguồn CPU, đầu cấp điện cho GPU và RAM. "
+            "Thử một thanh RAM ở khe mà sách hướng dẫn bo mạch khuyến nghị, thường là A2. "
+            "Khi bật lại, xem đèn CPU, DRAM hay VGA trên bo mạch có sáng liên tục không."
+        )
+    if no_display and re.search(
         r"\b(?:quat van quay|dang choi|dang dung)\b", text
     ):
         return "troubleshooting", (

@@ -75,7 +75,7 @@ python scripts/check_env.py
 # 2.5. Tải sẵn toàn bộ tài nguyên (HuggingFace, PhoWhisper STT, VnCoreNLP, BM25/Dense) về ổ E:
 python scripts/preload_resources.py
 
-# 3. Khởi chạy Hệ thống 2 Web (Chế độ local_verify hoặc live_engine — tự động Preload & Warmup 0s chờ):
+# 3. Khởi chạy hai trang web ở chế độ local_verify hoặc live_engine:
 #    - Web 1 (Chatbot Hỏi & Đáp công khai — SSE Streaming, Dark Mode, Datasheet Inspector, Xuất .md):
 #      http://127.0.0.1:8080/
 #    - Web 2 (Quản trị Kỹ thuật, Telemetry P50/P95, Xuất CSV & Biểu đồ):
@@ -91,6 +91,18 @@ python -m src.app.standalone_server --host 127.0.0.1 --port 8080 --mode local_ve
 # Hoặc chạy qua FastAPI + Uvicorn (khi đã cài fastapi, uvicorn, python-multipart):
 # uvicorn src.app.api:create_app --factory --host 0.0.0.0 --port 8080
 ```
+
+Nếu có kho ảnh tham chiếu tại `data/raw_specs/product_images/`, chạy `python -m scripts.build_gpu_image_index` để bật tìm ảnh GPU tương tự khi người dùng tải ảnh lên. Chạy lại lệnh sau khi cập nhật bản kê hoặc khi chuyển kho ảnh sang máy khác. Lần đầu cần mạng để tải DINOv2-Small. Ứng dụng tra cứu ảnh trên CPU và dùng mã SKU đọc từ tem để xác nhận phiên bản.
+
+Để làm mới giá bán lẻ theo ngày, chạy lệnh dưới đây và khởi động lại web để nạp dữ liệu mới. Chatbot hiển thị ngày tra và link sản phẩm. Các giá lấy theo mẫu tương đương hoặc dùng để dự trù ngân sách được ghi rõ trong câu trả lời. Tệp giá có mục `coverage` ghi số trang đọc được và lỗi phía cửa hàng nếu có.
+
+Dữ liệu RTX 5090 có thêm điều kiện bán và tình trạng hàng từ trang chi tiết. Lệnh quét danh mục giữ lại các dòng RTX 5090 đã được đối chiếu cùng ngày tra cứu của chúng. Trên chatbot, câu «tất cả giá RTX 5090» hiển thị đầy đủ các dòng đã ghi nhận.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/refresh_peripheral_catalog.py --date (Get-Date -Format yyyy-MM-dd)
+```
+
+Trên RTX 3050, PhoWhisper chạy CPU và chỉ nạp khi nhận tệp âm thanh. Nếu cần vào web ngay trong `live_engine`, thêm `--no-preload` để nạp mô hình sinh khi cần.
 
 ---
 

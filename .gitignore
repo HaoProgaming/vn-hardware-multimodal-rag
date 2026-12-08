@@ -15,6 +15,7 @@ env/
 .DS_Store
 Thumbs.db
 *.swp
+~$*
 .vscode/*
 !.vscode/settings.json
 !.vscode/extensions.json
@@ -39,6 +40,7 @@ data/raw_specs/*
 !data/raw_specs/hardware_specs_corpus.jsonl
 !data/raw_specs/corpus_manifest.json
 !data/raw_specs/peripheral_catalog.json
+!data/raw_specs/component_retail_prices.json
 data/processed_chunks/*
 !data/processed_chunks/.gitkeep
 !data/processed_chunks/sample_chunks.jsonl

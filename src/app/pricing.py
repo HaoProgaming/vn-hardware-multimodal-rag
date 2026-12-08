@@ -9,9 +9,9 @@ from src.app.hardware_kb import fold_vi
 
 
 _BUDGET_RE = re.compile(
-    r"(?:ngan\s*sach|tam|khoang|duoi|tren|toi\s*da|muc|khoan|gia)?\s*"
-    r"(\d{1,3}(?:[.,]\d{1,2})?)\s*"
-    r"(trieu(?:\s*dong)?|tr\b|cu\b|m\b|vnd\b)",
+    r"(?<![\w.,])(?:(?P<vnd>\d{1,3}(?:[., ]\d{3}){2,3}|\d{7,9})\s*(?:vnd|dong|d|₫)(?!\w)"
+    r"|(?P<short>\d{1,3})\s*tr(?P<fraction>\d{1,3})(?!\w)"
+    r"|(?P<millions>\d{1,3}(?:[.,]\d{1,2})?)\s*(?:trieu|tr|cu|m)\b)",
     re.IGNORECASE,
 )
 
@@ -34,20 +34,21 @@ def format_million(amount: int) -> str:
 def parse_budget_vnd(text: str) -> int | None:
     """Extracts user PC budget in VND from Vietnamese expressions like '10 tr', '15.5 triệu', '12tr'."""
     folded = fold_vi(text)
-    for m in _BUDGET_RE.finditer(folded):
-        raw_num = m.group(1).replace(",", ".")
-        unit = m.group(2).lower().strip()
-        try:
-            num = float(raw_num)
-        except ValueError:
-            continue
-        if unit.startswith(("trieu", "tr", "cu", "m")):
-            vnd = int(round(num * 1_000_000))
+    first = None
+    updated = None
+    for match in _BUDGET_RE.finditer(folded):
+        if match["vnd"]:
+            vnd = int(re.sub(r"\D", "", match["vnd"]))
+        elif match["short"]:
+            vnd = int(match["short"]) * 1_000_000 + int(match["fraction"].ljust(6, "0"))
         else:
-            vnd = int(round(num))
-        if 4_000_000 <= vnd <= 300_000_000:
-            return vnd
-    return None
+            vnd = round(float(match["millions"].replace(",", ".")) * 1_000_000)
+        if vnd >= 4_000_000:
+            if first is None:
+                first = vnd
+            if re.search(r"\b(?:xuong|len|con|thanh)\s+(?:(?:tam|khoang|muc)\s+)?$", folded[:match.start()]):
+                updated = vnd
+    return updated if updated is not None else first
 
 
 def _round_50k(val: float) -> int:
@@ -65,7 +66,7 @@ def _tier_multiplier(name_low: str) -> float:
 
 
 def estimate_price_vnd(prod: Any) -> int:
-    """Estimates realistic 2026 Vietnamese retail reference price (VND) for any catalog item."""
+    """Returns a planning estimate when no comparable listing is available."""
     cat = str(getattr(prod, "category", ""))
     name_low = fold_vi(str(getattr(prod, "product_name", "")))
     mult = _tier_multiplier(name_low)

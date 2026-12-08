@@ -39,3 +39,13 @@ Tuân thủ nguyên tắc **Backbone Alignment** trên cùng họ `Qwen2.5` vớ
   4. **Pha 4 — Grounded Multimodal Generation (`src/inference/proposed_pipeline.py`):** Truyền bộ ba `(Ảnh gốc, Câu hỏi, Top-4 tài liệu)` vào `Qwen2.5-VL-7B-Instruct` (hoặc `Qwen2.5-7B-Instruct` trên nhánh `TEXT_ONLY`) với Grounded System Prompt ép trích dẫn `[Doc_ID]`, từ chối an toàn với `T3a` và phát hiện mâu thuẫn ảnh–chữ ở `T3b`.
 
 - **4 Kịch bản Ablation (`configs/ablations.yaml`):** `A1 (P \ VQE)`, `A2 (P \ BM25)`, `A3 (P \ Router)`, và `A4 (P \ ImageAtGen)`.
+
+## 3.4. Mở rộng ứng dụng nhận diện GPU theo ảnh tham chiếu
+
+Các phiên bản GPU có thể dùng cùng thiết kế vỏ, quạt và mặt lưng. Nhánh mở rộng tra cứu ảnh bằng DINOv2-Small trên CPU, kết hợp kết quả với mã SKU đọc được từ tem. Bước này nằm ở lớp ứng dụng web, sau pipeline đa phương thức hiện có và ngoài benchmark B0/B1/B2/P.
+
+1. Kiểm tra SHA-256 của tệp GPU trong kho tham chiếu, bỏ các bí danh đã được ghi nhận và mã hóa mỗi ảnh trùng pixel một lần. Ảnh dùng chung có thể trỏ tới nhiều phiên bản.
+2. Giữ tỷ lệ ảnh trong khung 224 × 224 và tìm tối đa ba mục theo cosine với vector đã chuẩn hóa. Nếu OCR đọc được dòng GPU, lọc ứng viên theo dòng đó. Điểm cosine biểu thị độ tương đồng. Muốn ước tính xác suất đúng cần hiệu chuẩn trên tập ảnh độc lập.
+3. Khi đọc được duy nhất một SKU khớp danh mục, chatbot lấy thông tin từ bản ghi tương ứng. Khi bằng chứng còn thiếu, chatbot đưa ứng viên và xin ảnh tem mặt sau hoặc ảnh GPU-Z. Lệnh `python -m scripts.build_gpu_image_index` tạo chỉ mục gắn với bản kê ảnh và phiên bản mô hình.
+
+Phiên bản này dùng NumPy cho so sánh cosine và dùng OCR hiện có. Cắt vùng card bằng YOLO, tích hợp PaddleOCR và đánh giá hợp nhất bằng chứng có trọng số là các bước mở rộng. Dữ liệu ảnh tham chiếu hiện chủ yếu đến từ hãng và nhà bán lẻ. Cần tập ảnh chụp độc lập gắn nhãn SKU để đo độ chính xác thực tế.

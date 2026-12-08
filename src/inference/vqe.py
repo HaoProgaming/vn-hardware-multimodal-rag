@@ -47,9 +47,13 @@ class VQEResult:
     enriched_query: str
     latency_ms: float
     raw_output: str
+    label_text: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        fields = asdict(self)
+        if self.label_text is None:
+            fields.pop("label_text")
+        return fields
 
 
 def build_enriched_query(user_query_text: str, fields: dict[str, Any]) -> str:
@@ -157,11 +161,13 @@ class VisualQueryExpander:
         vqe_config: dict[str, Any] | None = None,
         mode: str = "local_verify",
         model_role: str = "vqe_vlm",
+        verify_windows_labels: bool = False,
     ) -> None:
         self.hardware_profile = hardware_profile
         self.vqe_config = vqe_config or {}
         self.mode = mode
         self.model_role = model_role
+        self.verify_windows_labels = verify_windows_labels and os.name == "nt"
         self.max_new_tokens = int(self.vqe_config.get("max_new_tokens", 64))
         self.temperature = float(self.vqe_config.get("temperature", 0.0))
         self.system_prompt = str(
@@ -195,6 +201,18 @@ class VisualQueryExpander:
             enhanced.save(tmp_name, format="PNG")
             return tmp_name
 
+    def _read_label(self, resolved: Path, compare_original: bool = False) -> str:
+        tmp_path: str | None = None
+        try:
+            tmp_path = self._upscale_for_ocr(resolved)
+            enhanced = self._get_ocr().extract_text(tmp_path)
+            if compare_original:
+                return "\n".join(text for text in (self._get_ocr().extract_text(resolved), enhanced) if text)
+            return enhanced or self._get_ocr().extract_text(resolved)
+        finally:
+            if tmp_path:
+                Path(tmp_path).unlink(missing_ok=True)
+
     def extract(
         self,
         image_path: Path | str,
@@ -204,8 +222,14 @@ class VisualQueryExpander:
         t0 = time.perf_counter()
         p = Path(image_path)
         resolved = p if p.is_file() else (PROJECT_ROOT / p)
+        label_text: str | None = None
 
         if self.mode == "live_engine":
+            if self.verify_windows_labels:
+                try:
+                    label_text = self._read_label(resolved, compare_original=True)
+                except (OSError, MemoryError):
+                    label_text = None
             raw_out = self._get_engine().generate(
                 system_prompt=self.system_prompt,
                 user_prompt="Trích xuất JSON thông tin linh kiện phần cứng trong ảnh.",
@@ -215,15 +239,7 @@ class VisualQueryExpander:
             )
             fields = parse_vqe_json(raw_out)
         else:
-            tmp_path: str | None = None
-            try:
-                tmp_path = self._upscale_for_ocr(resolved)
-                ocr_raw = self._get_ocr().extract_text(tmp_path)
-                if not ocr_raw.strip():
-                    ocr_raw = self._get_ocr().extract_text(resolved)
-            finally:
-                if tmp_path and os.path.exists(tmp_path):
-                    os.remove(tmp_path)
+            ocr_raw = self._read_label(resolved)
             fields = _extract_fields_from_ocr(ocr_raw)
             raw_out = json.dumps(fields, ensure_ascii=False)
 
@@ -239,6 +255,7 @@ class VisualQueryExpander:
             enriched_query=enriched,
             latency_ms=elapsed_ms,
             raw_output=raw_out,
+            label_text=label_text,
         )
 
     def close(self) -> None:
