@@ -1102,6 +1102,13 @@
       }
     });
 
+    const feedBlobUrls = [];
+    function revokeFeedBlobs() {
+      while (feedBlobUrls.length) {
+        try { URL.revokeObjectURL(feedBlobUrls.pop()); } catch (_) {}
+      }
+    }
+
     function setFile(file) {
       if (attachObjectUrl) URL.revokeObjectURL(attachObjectUrl);
       selectedFile = file;
@@ -1405,6 +1412,7 @@
 
         clearAttachments();
         sessionId = sid;
+        revokeFeedBlobs();
         chatFeed.innerHTML = "";
         currentConversationLog = [];
         const msgs = sess.messages;
@@ -1452,6 +1460,7 @@
       clearAttachments();
       sessionId = newSessionId();
       currentConversationLog = [];
+      revokeFeedBlobs();
       chatFeed.innerHTML = "";
       const tpl = document.getElementById("welcomeTemplate");
       chatFeed.appendChild(tpl.content.cloneNode(true));
@@ -1589,6 +1598,7 @@
       if (welcomeBox) welcomeBox.remove();
 
       const msgBlobUrl = selectedFile ? URL.createObjectURL(selectedFile) : null;
+      if (msgBlobUrl) feedBlobUrls.push(msgBlobUrl);
       const displayUserText = text || (selectedAudioBlob ? "[Đang gửi bản thu giọng nói tới PhoWhisper STT...]" : "");
       const tNow = formatClock();
       const userBubbleEl = appendUserBubble(displayUserText, msgBlobUrl, tNow, "");

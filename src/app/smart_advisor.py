@@ -25,6 +25,7 @@ import re
 import threading
 import time
 from typing import Any, Callable, ContextManager
+import weakref
 
 from src.app.domain_filter import DomainDecision, classify_domain
 from src.app.hardware_kb import ExpertPlaybookEngine, beginner_hardware_answer, fold_vi
@@ -601,6 +602,52 @@ class CatalogProduct:
         return f"{amount} ([{label}]({source['url']}), {source['checked_on']}{unknown})"
 
 
+_RETAIL_GPU_PAREN_SKU_RE = re.compile(r"\(([A-Z0-9][A-Z0-9\-_/. ]{4,38})\)")
+_RETAIL_GPU_MFR_SKU_RE = re.compile(
+    r"\b("
+    r"(?:GV-[A-Z0-9\-]+|ROG-[A-Z0-9\-]+|TUF-[A-Z0-9\-]+|DUAL-[A-Z0-9\-]+|PRIME-[A-Z0-9\-]+|"
+    r"PROART-[A-Z0-9\-]+|PH-[A-Z0-9\-]+|GT\d{3,4}-[A-Z0-9\-]+|GTX\d{3,4}-[A-Z0-9\-]+|"
+    r"ZT-[A-Z0-9\-]+|VCG[A-Z0-9\-]+|NE[0-9][A-Z0-9\-]+|G\d{4}-[A-Z0-9\-]+|"
+    r"N\d{4}[A-Z0-9\-]+|90YV[A-Z0-9\-]+|11\d{3}-\d{2}-\d{2}G|AXRX[A-Z0-9\-]+|"
+    r"SB\d{3}[A-Z0-9\-]+|SA\d{3}[A-Z0-9\-]+)"
+    r")\b",
+    re.IGNORECASE,
+)
+_RETAIL_SHOP_CODE_RE = re.compile(r"\b(vg[a-z]{2}\d{4})\b", re.IGNORECASE)
+
+
+def _extract_retail_gpu_skus(row: dict[str, Any]) -> list[str]:
+    """Extracts canonical manufacturer and shop SKUs from a retail GPU listing."""
+    name = str(row.get("product_name") or "")
+    raw_sku = str(row.get("sku") or "")
+    candidates: list[str] = []
+    verified = row.get("verified_gpu")
+    if isinstance(verified, dict) and verified.get("sku"):
+        candidates.append(str(verified["sku"]).strip())
+    for grp in _RETAIL_GPU_PAREN_SKU_RE.findall(name):
+        tok = re.sub(r"\s+", "-", grp.strip())
+        if re.search(r"[A-Z]", tok, re.IGNORECASE) and re.search(r"\d", tok) and not re.search(
+            r"(?:gddr|bit|hdmi|carton|khong|fan|box|bh|new)", tok, re.IGNORECASE
+        ):
+            candidates.append(tok)
+    for tok in _RETAIL_GPU_MFR_SKU_RE.findall(name + " " + raw_sku):
+        candidates.append(tok.strip())
+    for tok in _RETAIL_SHOP_CODE_RE.findall(raw_sku):
+        candidates.append(tok.upper())
+    dedup: list[str] = []
+    seen: set[str] = set()
+    for c in candidates:
+        k = c.casefold()
+        if len(c) >= 5 and k not in seen:
+            seen.add(k)
+            dedup.append(c)
+    return dedup
+
+
+_CATALOG_CACHE: weakref.WeakKeyDictionary[Any, "HardwareCatalogIndex"] = weakref.WeakKeyDictionary()
+_CATALOG_CACHE_LOCK = threading.Lock()
+
+
 class HardwareCatalogIndex:
     """In-memory structured index across all corpus hardware documents."""
 
@@ -615,6 +662,14 @@ class HardwareCatalogIndex:
 
     @classmethod
     def from_retriever(cls, retriever: HybridRetriever) -> "HardwareCatalogIndex":
+        try:
+            with _CATALOG_CACHE_LOCK:
+                cached = _CATALOG_CACHE.get(retriever)
+                if cached is not None:
+                    return cached
+        except TypeError:
+            cached = None
+
         data_dir = Path(__file__).resolve().parents[2] / "data/raw_specs"
         retail_prices = RetailPriceIndex(data_dir / "component_retail_prices.json")
         grouped: dict[str, list[dict[str, Any]]] = {}
@@ -681,7 +736,73 @@ class HardwareCatalogIndex:
                 specs={"Thông số": record["spec"]} if record["spec"] else {},
                 est_price_vnd=record["price_vnd"], price_source=source,
             ))
-        return cls(products, retail_prices)
+        idx = cls(products, retail_prices)
+        # Register additional real Vietnamese retail GPU SKUs into `by_sku` & `by_doc_id`
+        # so OCR, visual lookup, and exact SKU queries recognize them + their real VND prices
+        # without altering the 1,650-product corpus enumeration counts.
+        series_fallback: dict[str, CatalogProduct] = {}
+        for prod in idx.by_category.get("GPU", []):
+            if prod.gpu_series:
+                series_fallback.setdefault(prod.gpu_series.upper(), prod)
+        for row in retail_prices.by_category.get("GPU", []):
+            price_val = int(row.get("price_vnd") or 0)
+            if price_val <= 0:
+                continue
+            skus = _extract_retail_gpu_skus(row)
+            if not skus:
+                continue
+            primary_sku = skus[0]
+            if primary_sku.lower() in idx.by_sku:
+                for alias in skus[1:]:
+                    idx.by_sku.setdefault(alias.lower(), idx.by_sku[primary_sku.lower()])
+                continue
+            pname = str(row.get("product_name") or "").strip()
+            brand = str(row.get("brand") or "").strip() or (pname.split()[3] if len(pname.split()) > 3 else "")
+            m_ser = _GPU_SERIES_RE.search(pname)
+            gseries = re.sub(r"\s+", " ", m_ser.group(0).upper()) if m_ser else ""
+            ref_prod = series_fallback.get(gseries)
+            m_vram = re.search(r"\b(\d{1,2})\s*G(?:B|DDR)?\b", pname, re.IGNORECASE)
+            vram_gb = int(m_vram.group(1)) if m_vram else (ref_prod.vram_gb if ref_prod else 0)
+            spec_txt = str(row.get("spec") or "").strip()
+            doc_id = "GPU_RETAIL_" + re.sub(r"[^A-Z0-9]+", "_", primary_sku.upper())
+            text = f"{pname}\n- SKU: {primary_sku}" + (f"\n- Thông số: {spec_txt}" if spec_txt else "")
+            raw = {**row, "sku": primary_sku, "doc_id": doc_id, "chunk_id": doc_id, "text": text}
+            source = {
+                "retailer": str(row.get("retailer") or ""),
+                "checked_on": str(row.get("checked_on") or ""),
+                "url": str(row.get("source_url") or ""),
+                "match": "exact",
+                "availability": str(row.get("availability") or "unknown"),
+                "purchase_type": str(row.get("purchase_type") or "unknown"),
+            }
+            retail_prod = CatalogProduct(
+                doc_id=doc_id,
+                sku=primary_sku,
+                product_name=pname,
+                category="GPU",
+                brand=brand,
+                text=text,
+                specs={"Thông số": spec_txt} if spec_txt else {},
+                representative_chunk=HybridRetriever._build_item(chunk=raw, final_rank=1, rerank_score=1.0),
+                gpu_series=gseries,
+                vram_gb=vram_gb,
+                tdp_w=(ref_prod.tdp_w if ref_prod else 0),
+                recommended_psu_w=(ref_prod.recommended_psu_w if ref_prod else 0),
+                length_mm=(ref_prod.length_mm if ref_prod else 0),
+                boost_mhz=(ref_prod.boost_mhz if ref_prod else 0),
+                connector=(ref_prod.connector if ref_prod else ""),
+                est_price_vnd=price_val,
+                price_source=source,
+            )
+            idx.by_doc_id.setdefault(doc_id, retail_prod)
+            for alias in skus:
+                idx.by_sku.setdefault(alias.lower(), retail_prod)
+        try:
+            with _CATALOG_CACHE_LOCK:
+                _CATALOG_CACHE[retriever] = idx
+        except TypeError:
+            pass
+        return idx
 
     @staticmethod
     def _parse_specs(full_text: str) -> dict[str, str]:
@@ -1013,9 +1134,22 @@ class SessionState:
 class ConversationMemory:
     """Thread-safe rich per-session memory enabling ChatGPT/Gemini-style follow-ups (RAM-only)."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_sessions: int = 64, max_messages_per_session: int = 80) -> None:
         self._lock = threading.Lock()
         self._sessions: dict[str, SessionState] = {}
+        self.max_sessions = max(1, int(max_sessions))
+        self.max_messages_per_session = max(2, int(max_messages_per_session))
+
+    def _evict_stale_sessions_unlocked(self, keep_sid: str) -> None:
+        while len(self._sessions) > self.max_sessions:
+            oldest_sid = min(
+                (k for k in self._sessions if k != keep_sid),
+                key=lambda k: self._sessions[k].updated_at,
+                default=None,
+            )
+            if oldest_sid is None:
+                break
+            self._sessions.pop(oldest_sid, None)
 
     def get_state(self, session_id: str) -> SessionState:
         sid = session_id or "default"
@@ -1087,6 +1221,7 @@ class ConversationMemory:
                         st.active_products = (st.active_products + [sku_tok])[-6:]
             if focus_category:
                 st.last_focus_category = focus_category
+            self._evict_stale_sessions_unlocked(sid)
 
     def append_ui_exchange(
         self,
@@ -1137,6 +1272,9 @@ class ConversationMemory:
                     "timestamp": now_iso,
                 }
             )
+            if len(st.messages) > self.max_messages_per_session:
+                st.messages = st.messages[-self.max_messages_per_session :]
+            self._evict_stale_sessions_unlocked(sid)
 
     def list_sessions(self) -> list[dict[str, Any]]:
         """Lists active in-memory chat sessions for the Gemini-style sidebar (RAM-only)."""
@@ -1220,9 +1358,9 @@ class ConversationMemory:
                 "label": label,
                 "series_family": series_family,
                 "category": category,
-                "all_matches": list(all_matches),
-                "shown_items": list(shown_items),
-                "retail_offers": retail_offers or [],
+                "all_matches": list(all_matches[:60]),
+                "shown_items": list(shown_items[:25]),
+                "retail_offers": (retail_offers or [])[:25],
             }
             if series_family:
                 st.last_focus_series = series_family
@@ -7690,26 +7828,46 @@ class SmartHardwareAdvisor:
             if candidates:
                 by_category = getattr(self.catalog, "by_category", {})
                 gpu_catalog = by_category.get("GPU", []) if isinstance(by_category, dict) else []
+                retail_prices = getattr(self.catalog, "retail_prices", None)
+                retail_gpus = retail_prices.by_category.get("GPU", []) if retail_prices is not None else []
                 cand_lines: list[str] = []
                 for candidate in candidates:
                     cname = str(candidate.get("product_name") or "").strip()
+                    csku = str(candidate.get("sku") or "").strip()
                     extracted = self._extract_series_mentions(cname) if hasattr(self, "_extract_series_mentions") else []
                     cseries = str(candidate.get("series") or (extracted[0] if extracted else "")).strip().upper()
                     if cseries:
                         cand_series_set.add(cseries)
                     price_note = ""
-                    if ask_price and gpu_catalog:
-                        matched_prod = next(
-                            (p for p in gpu_catalog if p.product_name.casefold() == cname.casefold() and p.est_price_vnd > 0),
+                    if ask_price:
+                        retail_hit = next(
+                            (
+                                r for r in retail_gpus
+                                if int(r.get("price_vnd") or 0) > 0
+                                and (
+                                    str(r.get("product_name") or "").strip().casefold() == cname.casefold()
+                                    or (csku and csku.casefold() in str(r.get("product_name") or "").casefold())
+                                )
+                            ),
                             None,
                         )
-                        if matched_prod is None and cseries:
-                            series_prods = [p for p in gpu_catalog if p.gpu_series.upper() == cseries and p.est_price_vnd > 0]
-                            if series_prods:
-                                matched_prod = min(series_prods, key=lambda p: p.est_price_vnd)
-                        if matched_prod is not None:
-                            price_note = f" *(tham khảo từ ~**{format_vnd(matched_prod.est_price_vnd)}**)*"
-                    cand_lines.append(f"- {cname}{price_note}")
+                        if retail_hit is not None:
+                            r_shop = str(retail_hit.get("retailer") or "").strip()
+                            shop_txt = f", {r_shop}" if r_shop else ""
+                            price_note = f" *(tham khảo **~{format_vnd(int(retail_hit['price_vnd']))}**{shop_txt})*"
+                        elif gpu_catalog:
+                            matched_prod = next(
+                                (p for p in gpu_catalog if p.product_name.casefold() == cname.casefold() and p.est_price_vnd > 0),
+                                None,
+                            )
+                            if matched_prod is None and cseries:
+                                series_prods = [p for p in gpu_catalog if p.gpu_series.upper() == cseries and p.est_price_vnd > 0]
+                                if series_prods:
+                                    matched_prod = min(series_prods, key=lambda p: p.est_price_vnd)
+                            if matched_prod is not None:
+                                price_note = f" *(tham khảo từ ~**{format_vnd(matched_prod.est_price_vnd)}**)*"
+                    sku_tag = f" [`{csku}`]" if csku and csku.casefold() not in cname.casefold() else ""
+                    cand_lines.append(f"- {cname}{sku_tag}{price_note}")
                 answer += "\n\nCác mẫu có ngoại hình gần nhất trong kho:\n" + "\n".join(cand_lines)
                 focus_series = next(iter(cand_series_set)) if len(cand_series_set) == 1 else ""
                 if ask_price and focus_series and gpu_catalog:
@@ -7733,6 +7891,66 @@ class SmartHardwareAdvisor:
                 assistant_preview=answer,
             )
             return ["Chụp tem card màn hình ở đâu?"]
+
+        prod_candidates = result.get("product_reference_candidates") or []
+        if result.get("product_reference_checked") and prod_candidates and not grounded_exact:
+            top_cand = prod_candidates[0]
+            top_cat = str(top_cand.get("category") or "Linh kiện").strip()
+            top_name = str(top_cand.get("product_name") or "").strip()
+            by_category = getattr(self.catalog, "by_category", {})
+            cat_prods = by_category.get(top_cat, []) if isinstance(by_category, dict) else []
+            retail_prices = getattr(self.catalog, "retail_prices", None)
+            retail_rows = retail_prices.by_category.get(top_cat, []) if retail_prices is not None else []
+            lines: list[str] = [
+                f"Dựa trên đối chiếu hình ảnh trong kho linh kiện (**{top_cat}**), các mẫu có ngoại hình gần nhất là:"
+            ]
+            matched_offers: list[dict[str, Any]] = []
+            for cand in prod_candidates[:3]:
+                cname = str(cand.get("product_name") or "").strip()
+                ccat = str(cand.get("category") or top_cat).strip()
+                cbrand = str(cand.get("brand") or "").strip()
+                sim_pct = round(float(cand.get("similarity") or 0.0) * 100.0, 1)
+                c_retail_rows = retail_prices.by_category.get(ccat, []) if retail_prices is not None else retail_rows
+                c_cat_prods = by_category.get(ccat, []) if isinstance(by_category, dict) else cat_prods
+                retail_hit = next(
+                    (
+                        r for r in c_retail_rows
+                        if int(r.get("price_vnd") or 0) > 0
+                        and str(r.get("product_name") or "").strip().casefold() == cname.casefold()
+                    ),
+                    None,
+                )
+                if retail_hit is None and retail_prices is not None:
+                    looked = retail_prices.lookup(ccat, cname, brand=cbrand)
+                    retail_hit = next((r for r in looked if int(r.get("price_vnd") or 0) > 0), None)
+                price_txt = ""
+                if retail_hit is not None:
+                    matched_offers.append(retail_hit)
+                    r_shop = str(retail_hit.get("retailer") or "").strip()
+                    r_url = str(retail_hit.get("source_url") or "").strip()
+                    shop_part = f" ([{r_shop}]({r_url}))" if (r_shop and r_url) else (f" ({r_shop})" if r_shop else "")
+                    price_txt = f" — giá tham khảo **~{format_vnd(int(retail_hit['price_vnd']))}**{shop_part}"
+                else:
+                    p_hit = next(
+                        (p for p in c_cat_prods if p.product_name.casefold() == cname.casefold() and p.est_price_vnd > 0),
+                        None,
+                    )
+                    if p_hit is not None:
+                        price_txt = f" — giá tham khảo **~{format_vnd(p_hit.est_price_vnd)}**"
+                lines.append(f"- **{cname}** (`{ccat}`, độ tương đồng {sim_pct}%){price_txt}")
+            lines.append("\nBạn có thể chụp thêm tem mã P/N / hộp sản phẩm nếu cần xác nhận chính xác 100% phiên bản nhé.")
+            answer = "\n".join(lines)
+            result.update(answer=answer, detected_visual_sku=None)
+            state.latest_image = {"label": top_name, "offers": matched_offers[:5]}
+            self.memory.record_turn(
+                session_id,
+                query_text,
+                "VISUAL_PRODUCT_MATCH",
+                focus_series=top_name,
+                focus_category=top_cat,
+                assistant_preview=answer,
+            )
+            return [f"{top_name} giá bao nhiêu?", f"Tư vấn linh kiện tương thích với {top_cat}"]
         if not grounded_exact and rstate != "BLURRY_OR_IRRELEVANT" and isinstance(labels, str):
             return self._verify_visual_label(query_text, session_id, result, labels)
         if rstate == "BLURRY_OR_IRRELEVANT" or "chưa có thông tin chính xác" in str(result.get("answer", "")).casefold():

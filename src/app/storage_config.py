@@ -9,8 +9,10 @@ ensures VnCoreNLP loads from `models/vncorenlp` on Drive E:.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import gc
 import os
 from pathlib import Path
+import sys
 import tempfile
 from typing import Any
 
@@ -155,7 +157,7 @@ def apply_storage_environment(config_path: Path | str | None = None) -> StorageC
     os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
-    os.environ.setdefault("_JAVA_OPTIONS", "-Xmx384m")
+    os.environ.setdefault("_JAVA_OPTIONS", "-Xmx192m -Xms64m -XX:+UseSerialGC")
     tempfile.tempdir = str(cfg.temp_dir)
 
     _ACTIVE_STORAGE_CONFIG = cfg
@@ -189,6 +191,71 @@ def get_available_commit_mb() -> float:
     except Exception:
         pass
     return 4096.0
+
+
+def get_process_memory_mb() -> dict[str, float]:
+    """Returns current process RSS, private commit, and OS available commit in MiB."""
+    avail_commit_mb = get_available_commit_mb()
+    rss_mb = 0.0
+    commit_mb = 0.0
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _PMC(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            k32.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(_PMC), wintypes.DWORD]
+            k32.K32GetProcessMemoryInfo.restype = wintypes.BOOL
+            pmc = _PMC()
+            pmc.cb = ctypes.sizeof(_PMC)
+            if k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb):
+                rss_mb = round(pmc.WorkingSetSize / (1024.0 ** 2), 1)
+                commit_mb = round(pmc.PagefileUsage / (1024.0 ** 2), 1)
+        except Exception:
+            pass
+    return {"rss_mb": rss_mb, "commit_mb": commit_mb, "avail_commit_mb": avail_commit_mb}
+
+
+def reclaim_memory(trim_working_set: bool = False) -> None:
+    """Runs Python GC, clears CUDA cache if loaded, and optionally trims Windows working set."""
+    gc.collect()
+    gc.collect()
+    torch_mod = sys.modules.get("torch")
+    if torch_mod is not None:
+        try:
+            if torch_mod.cuda.is_available():
+                torch_mod.cuda.empty_cache()
+                if hasattr(torch_mod.cuda, "ipc_collect"):
+                    torch_mod.cuda.ipc_collect()
+        except Exception:
+            pass
+    if trim_working_set and os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            k32.K32EmptyWorkingSet.argtypes = [ctypes.c_void_p]
+            k32.K32EmptyWorkingSet.restype = wintypes.BOOL
+            k32.K32EmptyWorkingSet(k32.GetCurrentProcess())
+        except Exception:
+            pass
 
 
 def get_active_storage_config() -> StorageConfig:

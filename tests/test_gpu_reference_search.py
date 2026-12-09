@@ -121,3 +121,37 @@ class TestGpuReferenceSearch(unittest.TestCase):
         self.assertEqual(result["detected_visual_sku"], product.sku)
         self.assertIn(product.sku, result["answer"])
         self.assertEqual(retail.lookup.call_args.kwargs["sku"], product.sku)
+
+    def test_retail_gpu_skus_and_all_category_visual_match_with_price(self):
+        from src.app.service import MultimodalAssistantService
+
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        try:
+            # 1. Newly enriched real Vietnamese retail GPU SKUs are recognized in catalog.by_sku with real prices
+            for sku in ("dual-rtx3060-o12g-v2", "dual-rtx5060-o8g", "rog-astral-rtx5090-o32g-gaming"):
+                prod = svc.advisor.catalog.by_sku.get(sku)
+                self.assertIsNotNone(prod, f"Expected retail GPU SKU {sku} in catalog.by_sku")
+                self.assertGreater(prod.est_price_vnd, 0)
+
+            # 2. All-category visual match returns product name, category, and VND reference price
+            result = {
+                "route_state": "VISUAL_REQUIRED",
+                "product_reference_checked": True,
+                "product_reference_candidates": [
+                    {
+                        "product_name": "Bộ vi xử lý Intel Core i3-13100F",
+                        "category": "CPU",
+                        "brand": "Intel",
+                        "similarity": 0.9412,
+                        "source_url": "https://example.com/i3-13100f",
+                    }
+                ],
+                "answer": "",
+            }
+            suggs = svc.advisor.postprocess_multimodal_result("Cái này là gì? Giá bao nhiêu?", "allcat-test", result)
+            self.assertIn("CPU", result["answer"])
+            self.assertIn("Intel Core i3-13100F", result["answer"])
+            self.assertIn("đ", result["answer"])
+            self.assertTrue(suggs)
+        finally:
+            svc.close()

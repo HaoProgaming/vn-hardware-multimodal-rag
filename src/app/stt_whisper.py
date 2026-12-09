@@ -207,6 +207,14 @@ class VietnameseHardwareSTT:
     def is_loaded(self) -> bool:
         return self._pipe is not None
 
+    def unload(self) -> None:
+        """Releases the CPU Whisper pipeline from RAM when idle or under memory pressure."""
+        if self._pipe is not None:
+            self._pipe = None
+            import gc
+
+            gc.collect()
+
     def _resolve_model_source(self) -> tuple[str, bool]:
         if (self.local_model_dir / "model.safetensors").is_file():
             return str(self.local_model_dir), True
@@ -321,10 +329,13 @@ class VietnameseHardwareSTT:
             raw_text = transcript_override
             backend = "text_normalizer"
         elif audio_path is not None and Path(audio_path).is_file():
+            import torch
+
             asr = self._ensure_pipeline()
             p_aud = Path(audio_path)
             wav_input = self._load_wav_pcm_16k(p_aud) if p_aud.suffix.lower() == ".wav" else None
-            out = asr(wav_input if wav_input is not None else str(p_aud))
+            with torch.inference_mode():
+                out = asr(wav_input if wav_input is not None else str(p_aud))
             raw_text = str(out.get("text", "")).strip()
             backend = self.model_name
         else:

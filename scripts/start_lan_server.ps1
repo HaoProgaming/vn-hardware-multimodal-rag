@@ -37,7 +37,7 @@ $env:TEMP                      = $TmpDir
 $env:TMPDIR                    = $TmpDir
 $env:HF_DEACTIVATE_ASYNC_LOAD  = "1"
 $env:HF_HUB_DISABLE_SYMLINKS_WARNING = "1"
-$env:_JAVA_OPTIONS             = "-Xmx384m"
+$env:_JAVA_OPTIONS             = "-Xmx192m -Xms64m -XX:+UseSerialGC"
 $env:PYTHONUNBUFFERED          = "1"
 
 # Ưu tiên môi trường Python .venv nằm ngay trên ổ E: của dự án

@@ -216,7 +216,10 @@ class RetailPriceIndex:
                 continue
             title = fold_vi(row["product_name"])
             spec = fold_vi(row["spec"])
-            if sku and not re.search(rf"(?<!\w){re.escape(fold_vi(sku))}(?!\w)", title):
+            if sku and not re.search(
+                rf"(?<!\w){re.escape(fold_vi(sku))}(?!\w)",
+                title + " " + fold_vi(str(row.get("sku") or "")),
+            ):
                 continue
             if brand and not re.search(rf"\b{re.escape(fold_vi(brand))}\b", title):
                 continue

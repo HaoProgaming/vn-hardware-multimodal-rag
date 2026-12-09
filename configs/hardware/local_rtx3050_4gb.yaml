@@ -20,7 +20,7 @@ inference:
   device_map: "auto"
   max_memory:
     0: "3300MiB"
-    cpu: "12GiB"
+    cpu: "5GiB"
   sequential_offload: true          # Giải phóng VRAM giữa Pha 1/2/3/4 để không bị OOM trên 4GB VRAM
   max_model_len: 2048               # Ngưỡng ngữ cảnh an toàn cho Edge Stress-Test
   stress_test_context_lengths: [1024, 2048, 3072, 4096]

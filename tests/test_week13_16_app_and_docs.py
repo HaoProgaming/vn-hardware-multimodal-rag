@@ -1769,6 +1769,69 @@ class TestGpuRankingSwapAmdCostSavingAndDeepMultiTurn(unittest.TestCase):
         finally:
             svc.close()
 
+    def test_memory_bounds_shared_indexes_and_ingress_downscale(self) -> None:
+        from io import BytesIO
+        from PIL import Image, ImageDraw
+        from src.app import gpu_image_search
+        from src.app.service import InvalidImageError
+        from src.app.smart_advisor import ConversationMemory
+
+        # 1. Process-shared read-only retriever, deduplicated chunk lists, and cached catalog
+        svc1 = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        svc2 = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        try:
+            self.assertIs(svc1.retriever, svc2.retriever)
+            self.assertIs(svc1.advisor.catalog, svc2.advisor.catalog)
+            self.assertIs(svc1.retriever.bm25_index.chunks, svc1.retriever.dense_retriever.chunks)
+
+            # 2. Image ingress downscaling (>1920px accepted cleanly) & >25MP limit still rejected
+            buf_ok = BytesIO()
+            img_ok = Image.new("RGB", (2400, 1800), (245, 245, 245))
+            drw = ImageDraw.Draw(img_ok)
+            for x in range(40, 2360, 80):
+                drw.line([(x, 40), (x, 1760)], fill=(15, 15, 15), width=4)
+            img_ok.save(buf_ok, format="JPEG", quality=85)
+            img_ok.close()
+            res_ok = svc1.public_chat(
+                query_text="Card này loại nào?",
+                image_bytes=buf_ok.getvalue(),
+                image_filename="large_sample.jpg",
+                session_id="mem-img-ok",
+            )
+            self.assertIn("answer", res_ok)
+
+            buf_big = BytesIO()
+            img_big = Image.new("RGB", (6000, 5000), (200, 200, 200))
+            img_big.save(buf_big, format="PNG")
+            img_big.close()
+            with self.assertRaises(InvalidImageError):
+                svc1.public_chat(
+                    query_text="Card này là gì?",
+                    image_bytes=buf_big.getvalue(),
+                    image_filename="too_big.png",
+                    session_id="mem-img-big",
+                )
+
+            # 3. Auxiliary unloads & cache clears work cleanly
+            svc1.stt.unload()
+            gpu_image_search.clear_cache(include_index=True)
+        finally:
+            svc1.close()
+            svc2.close()
+
+        # 4. Bounded ConversationMemory evicts oldest sessions & caps message history
+        mem = ConversationMemory(max_sessions=3, max_messages_per_session=4)
+        for idx in range(5):
+            sid = f"s-{idx}"
+            mem.record_turn(sid, f"q-{idx}", "QA", assistant_preview=f"a-{idx}")
+            mem.append_ui_exchange(sid, f"q-{idx}", {"answer": f"a-{idx}", "citations": [], "suggestions": []})
+        self.assertLessEqual(len(mem.list_sessions()), 3)
+        for turn_i in range(4):
+            mem.append_ui_exchange("s-4", f"u-{turn_i}", {"answer": f"bot-{turn_i}", "citations": [], "suggestions": []})
+        hist = mem.get_session_history("s-4")
+        self.assertIsNotNone(hist)
+        self.assertLessEqual(len(hist["messages"]), 4)
+
 
 if __name__ == "__main__":
     unittest.main()

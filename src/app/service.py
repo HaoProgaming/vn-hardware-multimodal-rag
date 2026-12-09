@@ -25,13 +25,15 @@ import time
 from typing import Any
 from zipfile import BadZipFile
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from src.app.storage_config import (
     apply_storage_environment,
     ensure_vncorenlp_on_e_drive,
     get_active_storage_config,
     get_available_commit_mb,
+    get_process_memory_mb,
+    reclaim_memory,
 )
 
 # Pin HF_HOME, TORCH_HOME, PIP_CACHE_DIR, and TMP/TEMP onto Drive E: before heavy imports
@@ -47,6 +49,7 @@ from src.inference.baseline_pipelines import (
 )
 from src.inference.proposed_pipeline import ProposedSystemPipeline
 from src.retrieval.hybrid_retriever import HybridRetriever
+from src.router.visobert_router import AdaptiveMultimodalRouter
 from src.utils.hardware import PROJECT_ROOT, detect_hardware_profile, load_yaml
 from src.utils.reproducibility import compute_sha256, verify_frozen_test_set
 
@@ -140,10 +143,11 @@ class TelemetryStore:
 class _NoMmapSafeSlice:
     """Safetensors slice reader using buffered file reads instead of Windows mmap."""
 
-    def __init__(self, path: str, data_offset: int, meta: dict[str, Any]) -> None:
+    def __init__(self, path: str, data_offset: int, meta: dict[str, Any], fh: Any = None) -> None:
         self._path = path
         self._data_offset = data_offset
         self._meta = meta
+        self._fh = fh
 
     def get_shape(self) -> list[int]:
         return list(self._meta["shape"])
@@ -174,11 +178,19 @@ class _NoMmapSafeSlice:
         else:
             n_bytes = int(end) - int(start)
             buf = bytearray(n_bytes)
-            with open(self._path, "rb") as fh:
-                fh.seek(self._data_offset + int(start))
-                fh.readinto(buf)
+            if self._fh is not None and not self._fh.closed:
+                self._fh.seek(self._data_offset + int(start))
+                self._fh.readinto(buf)
+            else:
+                with open(self._path, "rb") as fh:
+                    fh.seek(self._data_offset + int(start))
+                    fh.readinto(buf)
             tensor = torch.frombuffer(buf, dtype=dtype).reshape(shape)
-        return tensor if key is Ellipsis else tensor[key]
+        if key is Ellipsis:
+            return tensor
+        sliced = tensor[key].clone()
+        del tensor, buf
+        return sliced
 
 
 class _NoMmapSafeOpen:
@@ -188,6 +200,7 @@ class _NoMmapSafeOpen:
         self._path = str(path)
         self.framework = framework
         self.device = device
+        self._fh: Any = None
         with open(self._path, "rb") as fh:
             hdr_len = struct.unpack("<Q", fh.read(8))[0]
             hdr = json.loads(fh.read(hdr_len).decode("utf-8"))
@@ -202,15 +215,22 @@ class _NoMmapSafeOpen:
         return dict(self._metadata)
 
     def get_slice(self, key: str) -> _NoMmapSafeSlice:
-        return _NoMmapSafeSlice(self._path, self._data_offset, self._tensors[key])
+        return _NoMmapSafeSlice(self._path, self._data_offset, self._tensors[key], fh=self._fh)
 
     def get_tensor(self, key: str) -> Any:
         return self.get_slice(key)[...]
 
     def __enter__(self) -> _NoMmapSafeOpen:
+        self._fh = open(self._path, "rb")
         return self
 
     def __exit__(self, *args: Any) -> None:
+        if self._fh is not None:
+            try:
+                self._fh.close()
+            except OSError:
+                pass
+            self._fh = None
         return None
 
 
@@ -257,6 +277,104 @@ def _is_resource_exhaustion_error(exc: BaseException) -> bool:
     )
 
 
+MAX_INGRESS_IMAGE_DIM = 1920
+_SHARED_RETRIEVER_LOCK = threading.Lock()
+_SHARED_RETRIEVERS: dict[tuple[str, str, str, bool], HybridRetriever] = {}
+_SHARED_ROUTER_LOCK = threading.Lock()
+_SHARED_ROUTERS: dict[tuple[str, str, float, float], AdaptiveMultimodalRouter] = {}
+
+
+def _get_shared_retriever(
+    pipeline_config: dict[str, Any],
+    hardware_profile: dict[str, Any],
+    qdrant_dir: Path,
+    chunks_path: Path,
+    use_hf_models: bool,
+) -> HybridRetriever:
+    """Returns a process-shared read-only HybridRetriever and deduplicates identical chunk lists."""
+    key = (
+        str(hardware_profile.get("profile_name") or "default"),
+        str(qdrant_dir.resolve()),
+        str(chunks_path.resolve()),
+        bool(use_hf_models),
+    )
+    with _SHARED_RETRIEVER_LOCK:
+        cached = _SHARED_RETRIEVERS.get(key)
+        if cached is not None:
+            return cached
+        ret = HybridRetriever.from_config(
+            pipeline_config=pipeline_config,
+            hardware_profile=hardware_profile,
+            qdrant_dir=qdrant_dir,
+            chunks_path=chunks_path,
+            use_hf_models=use_hf_models,
+        )
+        bm25_chunks = getattr(ret.bm25_index, "chunks", None)
+        dense_chunks = getattr(ret.dense_retriever, "chunks", None)
+        if (
+            isinstance(bm25_chunks, list)
+            and isinstance(dense_chunks, list)
+            and len(bm25_chunks) == len(dense_chunks)
+            and all(a.get("chunk_id") == b.get("chunk_id") for a, b in zip(bm25_chunks, dense_chunks))
+        ):
+            ret.dense_retriever.chunks = bm25_chunks
+        _SHARED_RETRIEVERS[key] = ret
+        return ret
+
+
+def _get_shared_router(
+    hardware_profile: dict[str, Any],
+    pipeline_config: dict[str, Any],
+    checkpoint_dir: Path | None,
+) -> AdaptiveMultimodalRouter:
+    """Returns a process-shared read-only AdaptiveMultimodalRouter checkpoint."""
+    hw_router_cfg = hardware_profile.get("router", {})
+    router_cfg = pipeline_config.get("router", {})
+    device = str(hw_router_cfg.get("device", "cpu"))
+    blur_thr = float(router_cfg.get("laplacian_blur_threshold", 80.0))
+    conf_thr = float(router_cfg.get("confidence_threshold", 0.65))
+    resolved_ckpt = str(checkpoint_dir.resolve()) if checkpoint_dir else ""
+    key = (resolved_ckpt, device, blur_thr, conf_thr)
+    with _SHARED_ROUTER_LOCK:
+        cached = _SHARED_ROUTERS.get(key)
+        if cached is not None:
+            return cached
+        router = AdaptiveMultimodalRouter(
+            model_name=str(hw_router_cfg.get("model_name", "uitnlp/visobert")),
+            device=device,
+            blur_threshold=blur_thr,
+            confidence_threshold=conf_thr,
+            checkpoint_dir=checkpoint_dir if (checkpoint_dir and checkpoint_dir.exists()) else None,
+        )
+        router.load_checkpoint()
+        _SHARED_ROUTERS[key] = router
+        return router
+
+
+def _release_accelerate_hooks(pipe: Any) -> None:
+    """Safely detaches accelerate offload hooks before unloading 4-bit models."""
+    remove_fn = None
+    try:
+        from accelerate.hooks import remove_hook_from_submodules
+
+        remove_fn = remove_hook_from_submodules
+    except ImportError:
+        return
+    for eng in list(getattr(pipe, "_engines", {}).values()):
+        model = getattr(eng, "_model", None)
+        if model is not None:
+            try:
+                remove_fn(model)
+            except Exception:
+                pass
+    vqe_eng = getattr(getattr(pipe, "vqe", None), "_engine", None)
+    if vqe_eng is not None and getattr(vqe_eng, "_model", None) is not None:
+        try:
+            remove_fn(vqe_eng._model)
+        except Exception:
+            pass
+
+
 class MultimodalAssistantService:
     """Facade wrapping P and B0/B1/B2 systems for REST API & Web UI serving."""
 
@@ -292,7 +410,7 @@ class MultimodalAssistantService:
         ensure_vncorenlp_on_e_drive(self.storage_config)
 
         p_cfg = load_yaml(PROJECT_ROOT / "configs/p_proposed_system.yaml")
-        self.retriever = HybridRetriever.from_config(
+        self.retriever = _get_shared_retriever(
             pipeline_config=p_cfg,
             hardware_profile=self.hardware_profile,
             qdrant_dir=self.storage_config.qdrant_local_dir,
@@ -306,10 +424,16 @@ class MultimodalAssistantService:
             device=str(self.hardware_profile.get("stt", {}).get("device", "cpu")),
             local_model_dir=self.storage_config.stt_local_dir,
         )
+        shared_router = _get_shared_router(
+            hardware_profile=self.hardware_profile,
+            pipeline_config=p_cfg,
+            checkpoint_dir=self.storage_config.router_checkpoint_dir,
+        )
         self._pipelines: dict[str, Any] = {
             "P": ProposedSystemPipeline(
                 hardware_profile=self.hardware_profile,
                 retriever=self.retriever,
+                router=shared_router,
                 mode=self.mode,
                 use_hf_retriever=self.use_hf_retriever,
                 router_checkpoint_dir=self.storage_config.router_checkpoint_dir,
@@ -535,6 +659,7 @@ class MultimodalAssistantService:
             "storage_root": str(self.storage_config.root_dir),
             "warmed_up": bool(self.warmup_report.get("warmed_up")),
             "supported_variants": ["P", "B1", "B2", "B0"],
+            "memory_mb": get_process_memory_mb(),
         }
 
     def telemetry(self) -> dict[str, Any]:
@@ -782,29 +907,88 @@ class MultimodalAssistantService:
         exact = self.advisor._visual_gpu_skus(label) if label else {}
         gpu_terms = ("gpu", "graphics card", "card đồ họa", "card màn hình", "vga")
         cue = component or query.casefold()
-        if not exact and not series and not any(
-            kind in cue for kind in gpu_terms
-        ):
+        is_gpu_cue = bool(exact or series or any(kind in cue for kind in gpu_terms))
+        manifest_path = PROJECT_ROOT / "data/raw_specs/product_images/manifest.jsonl"
+        cache_dir = self.storage_config.hf_cache_dir / "hub"
+
+        if is_gpu_cue:
+            result["gpu_reference_checked"] = True
+            if label:
+                result["gpu_ocr_text"] = label
+            if exact:
+                return
+            started = time.perf_counter()
+            try:
+                result["gpu_reference_candidates"] = gpu_image_search.search(
+                    image,
+                    self.storage_config.root_dir / gpu_image_search.INDEX_NAME,
+                    manifest_path,
+                    cache_dir,
+                    series=series,
+                )
+            except FileNotFoundError:
+                return
+            except (ImportError, OSError, ValueError, RuntimeError, KeyError, MemoryError, BadZipFile, EOFError):
+                logger.warning("GPU reference index unavailable", exc_info=True)
+            finally:
+                elapsed = round((time.perf_counter() - started) * 1000, 2)
+                result.setdefault("latency_vram", {}).setdefault("extra_phases_ms", {})["gpu_image_search"] = elapsed
+                if "t_total_ms" in result["latency_vram"]:
+                    result["latency_vram"]["t_total_ms"] = round(result["latency_vram"]["t_total_ms"] + elapsed, 2)
             return
-        result["gpu_reference_checked"] = True
-        if label:
-            result["gpu_ocr_text"] = label
-        if exact:
+
+        # All-category visual reference search (CPU, Mainboard, RAM, Storage, PSU, Cooling, Case, IoT, Peripherals)
+        all_index = self.storage_config.root_dir / gpu_image_search.ALL_INDEX_NAME
+        if not all_index.is_file() or not manifest_path.is_file():
             return
+        cat_map = {
+            "cpu": "CPU", "vi xử lý": "CPU", "processor": "CPU",
+            "mainboard": "Mainboard", "motherboard": "Mainboard", "bo mạch chủ": "Mainboard",
+            "ram": "RAM", "memory": "RAM",
+            "ssd": "Storage", "nvme": "Storage", "storage": "Storage", "ổ cứng": "Storage",
+            "psu": "PSU", "power supply": "PSU", "nguồn": "PSU",
+            "cooler": "Cooling", "cooling": "Cooling", "tản nhiệt": "Cooling", "aio": "Cooling",
+            "case": "Case", "chassis": "Case", "vỏ máy": "Case",
+            "iot": "IoT", "sbc": "IoT", "mcu": "IoT", "jetson": "IoT", "esp32": "IoT", "raspberry": "IoT",
+            "monitor": "Monitor", "màn hình": "Monitor",
+            "keyboard": "Keyboard", "bàn phím": "Keyboard",
+            "mouse": "Mouse", "chuột": "Mouse",
+            "headset": "Headset", "tai nghe": "Headset",
+        }
+        hint_cat = next((cat for kw, cat in cat_map.items() if kw in cue), None)
         started = time.perf_counter()
         try:
-            result["gpu_reference_candidates"] = gpu_image_search.search(
-                image, self.storage_config.root_dir / gpu_image_search.INDEX_NAME,
-                PROJECT_ROOT / "data/raw_specs/product_images/manifest.jsonl",
-                self.storage_config.hf_cache_dir / "hub", series=series,
+            matches = gpu_image_search.search_all_categories(
+                image,
+                all_index,
+                manifest_path,
+                cache_dir,
+                category=hint_cat,
+                limit=3,
             )
-        except FileNotFoundError:
-            return
-        except (ImportError, OSError, ValueError, RuntimeError, KeyError, MemoryError, BadZipFile, EOFError):
-            logger.warning("GPU reference index unavailable", exc_info=True)
+            if not matches and hint_cat is not None:
+                matches = gpu_image_search.search_all_categories(
+                    image,
+                    all_index,
+                    manifest_path,
+                    cache_dir,
+                    category=None,
+                    limit=3,
+                )
+            if matches:
+                if str(matches[0].get("category") or "").upper() == "GPU":
+                    result["gpu_reference_checked"] = True
+                    result["gpu_reference_candidates"] = matches
+                    if label:
+                        result["gpu_ocr_text"] = label
+                else:
+                    result["product_reference_checked"] = True
+                    result["product_reference_candidates"] = matches
+        except (FileNotFoundError, ImportError, OSError, ValueError, RuntimeError, KeyError, MemoryError, BadZipFile, EOFError):
+            logger.warning("All-category product image index unavailable", exc_info=True)
         finally:
             elapsed = round((time.perf_counter() - started) * 1000, 2)
-            result.setdefault("latency_vram", {}).setdefault("extra_phases_ms", {})["gpu_image_search"] = elapsed
+            result.setdefault("latency_vram", {}).setdefault("extra_phases_ms", {})["product_image_search"] = elapsed
             if "t_total_ms" in result["latency_vram"]:
                 result["latency_vram"]["t_total_ms"] = round(result["latency_vram"]["t_total_ms"] + elapsed, 2)
 
@@ -820,6 +1004,10 @@ class MultimodalAssistantService:
         record_history: bool,
     ) -> dict[str, Any]:
         tmp_files: list[str] = []
+        generation: dict[str, Any] = {
+            "advisor_calls": 0, "advisor_completed": 0, "latency_ms": 0.0,
+            "peak_vram_gb": None, "fallback": None, "gpu_wait_ms": 0.0,
+        }
         try:
             effective_query = (query_text or "").strip()
             stt_info: dict[str, Any] | None = None
@@ -849,21 +1037,37 @@ class MultimodalAssistantService:
 
             img_path: str | None = None
             if image_bytes:
+                downscaled_img: Image.Image | None = None
                 try:
                     with Image.open(BytesIO(image_bytes)) as uploaded:
                         if uploaded.width * uploaded.height > 25_000_000:
                             raise InvalidImageError("Ảnh vượt giới hạn 25 megapixel. Bạn gửi ảnh nhỏ hơn nhé.")
                         uploaded.load()
+                        if max(uploaded.width, uploaded.height) > MAX_INGRESS_IMAGE_DIM:
+                            downscaled_img = ImageOps.exif_transpose(uploaded).convert("RGB")
+                            downscaled_img.thumbnail(
+                                (MAX_INGRESS_IMAGE_DIM, MAX_INGRESS_IMAGE_DIM),
+                                Image.Resampling.LANCZOS,
+                            )
                 except (OSError, Image.DecompressionBombError) as exc:
+                    if downscaled_img is not None:
+                        downscaled_img.close()
                     raise InvalidImageError("Không đọc được tệp ảnh. Bạn thử gửi lại ảnh JPEG hoặc PNG nhé.") from exc
-                suffix = Path(image_filename or "upload.png").suffix or ".png"
+                raw_suffix = Path(image_filename or "upload.png").suffix or ".png"
+                suffix = ".jpg" if downscaled_img is not None else raw_suffix
                 fd, tmp_img = tempfile.mkstemp(
                     suffix=suffix,
                     prefix="chat_img_",
                     dir=str(self.storage_config.temp_dir),
                 )
                 os.close(fd)
-                Path(tmp_img).write_bytes(image_bytes)
+                if downscaled_img is not None:
+                    try:
+                        downscaled_img.save(tmp_img, format="JPEG", quality=92, optimize=True)
+                    finally:
+                        downscaled_img.close()
+                else:
+                    Path(tmp_img).write_bytes(image_bytes)
                 tmp_files.append(tmp_img)
                 img_path = tmp_img
 
@@ -871,10 +1075,6 @@ class MultimodalAssistantService:
             suggestions: list[str] = []
             standalone_query = effective_query
             was_rewritten = False
-            generation = {
-                "advisor_calls": 0, "advisor_completed": 0, "latency_ms": 0.0,
-                "peak_vram_gb": None, "fallback": None, "gpu_wait_ms": 0.0,
-            }
             advisor_res: dict[str, Any] | None = None
             if variant == "P" and img_path is None:
                 standalone_query, was_rewritten = self.advisor.memory.rewrite_query_if_needed(session_id, effective_query)
@@ -923,6 +1123,15 @@ class MultimodalAssistantService:
                     generation["fallback"] = result.get("generation_fallback")
                 suggestions = list(result.get("suggestions", []))
             else:
+                if (
+                    img_path is not None
+                    and self.mode == "live_engine"
+                    and self.hardware_profile.get("environment") == "local_edge"
+                ):
+                    self.stt.unload()
+                    if get_available_commit_mb() < 2200.0:
+                        gpu_image_search.clear_cache(include_index=False)
+                        reclaim_memory(trim_working_set=True)
                 waiting = time.perf_counter()
                 with self._lock:
                     generation["gpu_wait_ms"] = round((time.perf_counter() - waiting) * 1000, 2)
@@ -966,6 +1175,12 @@ class MultimodalAssistantService:
                             )
                 if variant == "P" and img_path is not None:
                     self._add_gpu_reference_matches(Path(img_path), effective_query, result)
+                    if (
+                        self.mode == "live_engine"
+                        and self.hardware_profile.get("environment") == "local_edge"
+                        and get_available_commit_mb() < 2000.0
+                    ):
+                        gpu_image_search.clear_cache(include_index=False)
                     suggestions = self.advisor.postprocess_multimodal_result(
                         effective_query, session_id or "default", result,
                     )
@@ -1076,12 +1291,22 @@ class MultimodalAssistantService:
                         os.remove(p)
                     except OSError:
                         pass
+            if self.mode == "live_engine" and (
+                image_bytes is not None
+                or audio_bytes is not None
+                or generation.get("advisor_calls", 0) > 0
+            ):
+                reclaim_memory(trim_working_set=(get_available_commit_mb() < 2000.0))
 
     def close(self) -> None:
         self.advisor.memory.clear_all_sessions()
         if hasattr(self.advisor.web_searcher, "clear_cache"):
             self.advisor.web_searcher.clear_cache()
+        self.stt.unload()
+        gpu_image_search.clear_cache(include_index=True)
         with self._lock:
             for pipe in self._pipelines.values():
+                _release_accelerate_hooks(pipe)
                 pipe.close()
             self._pipelines.clear()
+        reclaim_memory(trim_working_set=True)
