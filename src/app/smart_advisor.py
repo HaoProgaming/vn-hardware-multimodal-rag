@@ -4684,6 +4684,7 @@ class SmartHardwareAdvisor:
 
         # Session GPU Focus Inheritance: e.g. Turn 1 "giá 5090" -> Turn 2 "build một bộ pc" -> inherits RTX 5090!
         session_gpu_focus = ""
+        budget_conflict_gpu = ""
         if (
             forced_gpu is None
             and not mentioned_series
@@ -4704,6 +4705,10 @@ class SmartHardwareAdvisor:
                         int(min_gpu_price * 1.12) <= known_budget <= int(max_gpu_price * 3.4)
                     ):
                         session_gpu_focus = cand_focus
+                    elif known_budget < int(min_gpu_price * 1.12) and any(
+                        k in q_fold for k in ("con nay", "card nay", "mau nay", "em nay", "lay con", "lay no", "con do")
+                    ):
+                        budget_conflict_gpu = cand_focus
 
         effective_anchor_gpu = (
             anchor_series_override
@@ -4834,9 +4839,29 @@ class SmartHardwareAdvisor:
                 )
 
             anchor_gpu_txt = effective_anchor_gpu
+            warn_gpu = effective_anchor_gpu or budget_conflict_gpu
+            budget_warning = ""
+            if known_budget is not None and warn_gpu and not has_owned:
+                gpu_candidates = [
+                    p for p in self.catalog.by_category.get("GPU", [])
+                    if p.gpu_series.upper() == warn_gpu.upper() and p.est_price_vnd > 0
+                ]
+                min_gpu = min(gpu_candidates, key=lambda p: p.est_price_vnd, default=None)
+                if min_gpu is not None and min_gpu.est_price_vnd >= known_budget:
+                    budget_warning = (
+                        f"\n\n⚠️ **Lưu ý ngân sách**: Riêng card đồ họa **{warn_gpu}** hiện có giá tham khảo từ khoảng "
+                        f"**{format_vnd(min_gpu.est_price_vnd)}** (đã vượt ngân sách **{format_million(known_budget)}** cho cả bộ máy). "
+                        f"Bạn có muốn **nâng ngân sách** để đi cùng {warn_gpu}, hay **đổi sang dòng card vừa túi tiền hơn** để chốt gọn trong **{format_million(known_budget)}**?"
+                    )
+                elif min_gpu is not None and min_gpu.est_price_vnd > known_budget * 0.85:
+                    budget_warning = (
+                        f"\n\n⚠️ **Lưu ý cân đối**: Riêng card **{warn_gpu}** đã chiếm khoảng **{format_vnd(min_gpu.est_price_vnd)}** "
+                        f"trong tổng ngân sách **{format_million(known_budget)}**, phần còn lại sẽ rất chật cho CPU/Main/RAM/Nguồn."
+                    )
             intake_ans = (
                 "Mình đã ghi nhận các tiêu chí ban đầu của bạn:\n"
                 + "\n".join(understood)
+                + budget_warning
                 + "\n\nĐể chốt dàn máy chuẩn xác, **không bị thừa/thiếu hiệu năng hay sai kích thước**, bạn cho mình hỏi thêm nhanh vài tiêu chí còn thiếu nhé:\n"
                 + "\n".join(questions)
                 + "\n\n*(Chỉ cần trả lời ngắn gọn theo ý bạn — hoặc nhấn **\"Chốt luôn cấu hình tối ưu\"** bên dưới để mình đề xuất cấu hình và kiểm tra tương thích!)*"
@@ -7660,13 +7685,53 @@ class SmartHardwareAdvisor:
             return suggestions
         if result.get("gpu_reference_checked") and not grounded_exact:
             answer = "Mình chưa thấy mã SKU đủ rõ để xác nhận chính xác phiên bản GPU."
+            ask_price = bool(re.search(r"\b(?:gia|bao nhieu|tien|mac|re)\b", _fold(query_text)))
+            cand_series_set: set[str] = set()
             if candidates:
-                names = "\n".join(f"- {candidate['product_name']}" for candidate in candidates)
-                answer += f"\n\nCác mẫu có ngoại hình gần nhất trong kho:\n{names}"
+                by_category = getattr(self.catalog, "by_category", {})
+                gpu_catalog = by_category.get("GPU", []) if isinstance(by_category, dict) else []
+                cand_lines: list[str] = []
+                for candidate in candidates:
+                    cname = str(candidate.get("product_name") or "").strip()
+                    extracted = self._extract_series_mentions(cname) if hasattr(self, "_extract_series_mentions") else []
+                    cseries = str(candidate.get("series") or (extracted[0] if extracted else "")).strip().upper()
+                    if cseries:
+                        cand_series_set.add(cseries)
+                    price_note = ""
+                    if ask_price and gpu_catalog:
+                        matched_prod = next(
+                            (p for p in gpu_catalog if p.product_name.casefold() == cname.casefold() and p.est_price_vnd > 0),
+                            None,
+                        )
+                        if matched_prod is None and cseries:
+                            series_prods = [p for p in gpu_catalog if p.gpu_series.upper() == cseries and p.est_price_vnd > 0]
+                            if series_prods:
+                                matched_prod = min(series_prods, key=lambda p: p.est_price_vnd)
+                        if matched_prod is not None:
+                            price_note = f" *(tham khảo từ ~**{format_vnd(matched_prod.est_price_vnd)}**)*"
+                    cand_lines.append(f"- {cname}{price_note}")
+                answer += "\n\nCác mẫu có ngoại hình gần nhất trong kho:\n" + "\n".join(cand_lines)
+                focus_series = next(iter(cand_series_set)) if len(cand_series_set) == 1 else ""
+                if ask_price and focus_series and gpu_catalog:
+                    series_prices = [p.est_price_vnd for p in gpu_catalog if p.gpu_series.upper() == focus_series and p.est_price_vnd > 0]
+                    if series_prices:
+                        answer += (
+                            f"\n\n*(Khoảng giá tham khảo dòng **{focus_series}**: từ **{format_vnd(min(series_prices))}** "
+                            f"đến **{format_vnd(max(series_prices))}** tùy bản — cần xác nhận đúng mã P/N để chốt giá chính xác.)*"
+                        )
+            else:
+                focus_series = ""
             answer += "\n\nBạn gửi ảnh tem mặt sau có mã P/N hoặc ảnh GPU-Z để mình đối chiếu thêm nhé."
             result.update(answer=answer, detected_visual_sku=None, retrieved_doc_ids=[],
                           retrieved_trace=[], retrieved_texts=[])
-            self.memory.record_turn(session_id, query_text, "VISUAL_UNVERIFIED", assistant_preview=answer)
+            self.memory.record_turn(
+                session_id,
+                query_text,
+                "VISUAL_UNVERIFIED",
+                focus_series=focus_series,
+                focus_category=("GPU" if focus_series else ""),
+                assistant_preview=answer,
+            )
             return ["Chụp tem card màn hình ở đâu?"]
         if not grounded_exact and rstate != "BLURRY_OR_IRRELEVANT" and isinstance(labels, str):
             return self._verify_visual_label(query_text, session_id, result, labels)
