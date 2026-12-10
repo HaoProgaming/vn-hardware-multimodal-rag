@@ -201,6 +201,7 @@ class _NoMmapSafeOpen:
         self.framework = framework
         self.device = device
         self._fh: Any = None
+        self._reads: int = 0
         with open(self._path, "rb") as fh:
             hdr_len = struct.unpack("<Q", fh.read(8))[0]
             hdr = json.loads(fh.read(hdr_len).decode("utf-8"))
@@ -215,6 +216,11 @@ class _NoMmapSafeOpen:
         return dict(self._metadata)
 
     def get_slice(self, key: str) -> _NoMmapSafeSlice:
+        self._reads += 1
+        if self._reads % 48 == 0:
+            import gc
+
+            gc.collect()
         return _NoMmapSafeSlice(self._path, self._data_offset, self._tensors[key], fh=self._fh)
 
     def get_tensor(self, key: str) -> Any:
@@ -529,18 +535,26 @@ class MultimodalAssistantService:
             # Stage 4: GPU 4-Bit LLM + CUDA Forward-Pass Kernel Warm-up FIRST (unfragmented host/GPU memory)
             if self.mode == "live_engine" and eff_gpu:
                 t4 = time.perf_counter()
-                gc.collect()
+                reclaim_memory(trim_working_set=True)
                 try:
                     import torch
 
                     pipe_p = self._pipelines["P"]
+                    avail_c = get_available_commit_mb()
                     role_key = pipe_p.grounded_role if eff_role == "grounded_vlm" else pipe_p.fast_text_role
+                    if (
+                        self.hardware_profile.get("environment") == "local_edge"
+                        and role_key == pipe_p.grounded_role
+                        and avail_c < 2600.0
+                    ):
+                        if avail_c >= 1400.0:
+                            role_key = pipe_p.fast_text_role
+                        else:
+                            raise MemoryError(f"Available Windows commit ({avail_c:.0f} MB) below safe VLM preload threshold")
                     eng = pipe_p._get_engine(role_key)
                     if hasattr(eng, "load"):
                         eng.load()
-                    gc.collect()
-                    if torch.cuda.is_available():
-                        torch.cuda.empty_cache()
+                    reclaim_memory(trim_working_set=False)
                     if get_available_commit_mb() >= 300.0:
                         eng.generate(
                             system_prompt="Trả lời đúng 1 từ.",
@@ -549,9 +563,7 @@ class MultimodalAssistantService:
                             max_new_tokens=2,
                             temperature=0.0,
                         )
-                    gc.collect()
-                    if torch.cuda.is_available():
-                        torch.cuda.empty_cache()
+                    reclaim_memory(trim_working_set=(get_available_commit_mb() < 2000.0))
                     stages["gpu_llm"] = {
                         "status": "ready",
                         "role": role_key,
@@ -919,13 +931,22 @@ class MultimodalAssistantService:
                 return
             started = time.perf_counter()
             try:
-                result["gpu_reference_candidates"] = gpu_image_search.search(
+                gpu_matches = gpu_image_search.search(
                     image,
                     self.storage_config.root_dir / gpu_image_search.INDEX_NAME,
                     manifest_path,
                     cache_dir,
                     series=series,
                 )
+                if not gpu_matches and series:
+                    gpu_matches = gpu_image_search.search(
+                        image,
+                        self.storage_config.root_dir / gpu_image_search.INDEX_NAME,
+                        manifest_path,
+                        cache_dir,
+                        series=set(),
+                    )
+                result["gpu_reference_candidates"] = gpu_matches
             except FileNotFoundError:
                 return
             except (ImportError, OSError, ValueError, RuntimeError, KeyError, MemoryError, BadZipFile, EOFError):
@@ -1123,35 +1144,62 @@ class MultimodalAssistantService:
                     generation["fallback"] = result.get("generation_fallback")
                 suggestions = list(result.get("suggestions", []))
             else:
-                if (
-                    img_path is not None
-                    and self.mode == "live_engine"
-                    and self.hardware_profile.get("environment") == "local_edge"
-                ):
-                    self.stt.unload()
-                    if get_available_commit_mb() < 2200.0:
-                        gpu_image_search.clear_cache(include_index=False)
-                        reclaim_memory(trim_working_set=True)
                 waiting = time.perf_counter()
                 with self._lock:
                     generation["gpu_wait_ms"] = round((time.perf_counter() - waiting) * 1000, 2)
                     pipe = self._get_pipeline(variant)
-                    try:
-                        result = pipe.run_query(query_text=standalone_query, image_path=img_path)
-                    except (RuntimeError, OSError, MemoryError) as exc:
-                        if not _is_resource_exhaustion_error(exc) or not hasattr(pipe, "mode"):
-                            raise
-                        import torch
-                        pipe.close()
-                        if torch.cuda.is_available():
-                            torch.cuda.empty_cache()
-                        generation["fallback"] = "pipeline_resource_exhaustion"
-                        prev_mode = pipe.mode
-                        pipe.mode = "local_verify"
+
+                    def _run_pipe_guarded(q_txt: str, im_p: str | None) -> dict[str, Any]:
+                        vqe_obj = getattr(pipe, "vqe", None)
+                        if (
+                            im_p is not None
+                            and getattr(pipe, "mode", None) == "live_engine"
+                            and self.hardware_profile.get("environment") == "local_edge"
+                        ):
+                            vlm_eng = getattr(vqe_obj, "_engine", None)
+                            vlm_already_loaded = getattr(vlm_eng, "_model", None) is not None
+                            if not vlm_already_loaded:
+                                self.stt.unload()
+                                gpu_image_search.clear_cache(include_index=False)
+                                _release_accelerate_hooks(pipe)
+                                if hasattr(pipe, "_unload_other_engines"):
+                                    pipe._unload_other_engines(keep_role=getattr(pipe, "vqe_role", None))
+                                reclaim_memory(trim_working_set=True)
+                                if get_available_commit_mb() < 2600.0:
+                                    generation["fallback"] = "low_commit_visual_fastpath"
+                                    prev_m = pipe.mode
+                                    prev_vm = getattr(vqe_obj, "mode", None)
+                                    pipe.mode = "local_verify"
+                                    if vqe_obj is not None:
+                                        vqe_obj.mode = "local_verify"
+                                    try:
+                                        return pipe.run_query(query_text=q_txt, image_path=im_p)
+                                    finally:
+                                        pipe.mode = prev_m
+                                        if vqe_obj is not None and prev_vm is not None:
+                                            vqe_obj.mode = prev_vm
                         try:
-                            result = pipe.run_query(query_text=standalone_query, image_path=img_path)
-                        finally:
-                            pipe.mode = prev_mode
+                            return pipe.run_query(query_text=q_txt, image_path=im_p)
+                        except (RuntimeError, OSError, MemoryError) as exc:
+                            if not _is_resource_exhaustion_error(exc) or not hasattr(pipe, "mode"):
+                                raise
+                            _release_accelerate_hooks(pipe)
+                            pipe.close()
+                            reclaim_memory(trim_working_set=True)
+                            generation["fallback"] = "pipeline_resource_exhaustion"
+                            prev_mode = pipe.mode
+                            prev_vqe_mode = getattr(vqe_obj, "mode", None)
+                            pipe.mode = "local_verify"
+                            if vqe_obj is not None:
+                                vqe_obj.mode = "local_verify"
+                            try:
+                                return pipe.run_query(query_text=q_txt, image_path=im_p)
+                            finally:
+                                pipe.mode = prev_mode
+                                if vqe_obj is not None and prev_vqe_mode is not None:
+                                    vqe_obj.mode = prev_vqe_mode
+
+                    result = _run_pipe_guarded(standalone_query, img_path)
                     # Rescue sharp hardware photos whose casual caption ("cái này là gì?") tripped text OOD router
                     if (
                         variant == "P"
@@ -1160,9 +1208,9 @@ class MultimodalAssistantService:
                         and result.get("blur_score") is not None
                         and float(result["blur_score"]) >= float(getattr(pipe, "blur_threshold", 80.0))
                     ):
-                        rescued = pipe.run_query(
-                            query_text=f"Nhận diện thông số kỹ thuật linh kiện card đồ họa mainboard CPU RAM nguồn trong ảnh: {effective_query}",
-                            image_path=img_path,
+                        rescued = _run_pipe_guarded(
+                            f"Nhận diện thông số kỹ thuật linh kiện card đồ họa mainboard CPU RAM nguồn trong ảnh: {effective_query}",
+                            img_path,
                         )
                         if rescued.get("route_state") != "BLURRY_OR_IRRELEVANT":
                             result = rescued

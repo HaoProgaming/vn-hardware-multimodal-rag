@@ -19,8 +19,8 @@ inference:
   dtype: "float16"
   device_map: "auto"
   max_memory:
-    0: "3300MiB"
-    cpu: "5GiB"
+    0: "2500MiB"
+    cpu: "3500MiB"
   sequential_offload: true          # Giải phóng VRAM giữa Pha 1/2/3/4 để không bị OOM trên 4GB VRAM
   max_model_len: 2048               # Ngưỡng ngữ cảnh an toàn cho Edge Stress-Test
   stress_test_context_lengths: [1024, 2048, 3072, 4096]
@@ -28,7 +28,7 @@ inference:
     text_llm: "Qwen/Qwen2.5-1.5B-Instruct-AWQ"       # Nhẹ cho test local; hoặc Qwen2.5-3B-Instruct-AWQ
     vqe_vlm: "Qwen/Qwen2.5-VL-3B-Instruct-AWQ"       # Pha 2 VQE (Edge Stress-Test)
     grounded_vlm: "Qwen/Qwen2.5-VL-3B-Instruct-AWQ"  # Pha 4 trên 4GB VRAM (ghi rõ khi báo cáo Edge Study)
-    vlm_vision_max_pixels: 301056                    # 384*28*28, chừa VRAM cho phần sinh trên GPU 4GB
+    vlm_vision_max_pixels: 200704                    # 256*28*28, chừa ~800MiB VRAM cho KV cache trên RTX 3050 4GB
 
 router:
   model_name: "uitnlp/visobert"

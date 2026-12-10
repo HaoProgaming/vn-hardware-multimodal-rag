@@ -7817,8 +7817,27 @@ class SmartHardwareAdvisor:
             suggestions = self._verify_visual_label(query_text, session_id, result, labels)
             if result.get("gpu_reference_checked") and not result.get("detected_visual_sku") and result.get("verified_visual_model"):
                 if candidates:
-                    names = "\n".join(f"- {candidate['product_name']}" for candidate in candidates)
-                    result["answer"] += f"\n\nCác phiên bản tương tự trong kho:\n{names}"
+                    ask_price_p = bool(re.search(r"\b(?:gia|bao nhieu|tien|mac|re)\b", _fold(query_text)))
+                    retail_prices_p = getattr(self.catalog, "retail_prices", None)
+                    retail_gpus_p = retail_prices_p.by_category.get("GPU", []) if retail_prices_p is not None else []
+                    cand_rows_p: list[str] = []
+                    for candidate in candidates:
+                        cname_p = str(candidate.get("product_name") or "").strip()
+                        p_note = ""
+                        if ask_price_p and retail_gpus_p:
+                            r_hit = next(
+                                (
+                                    r for r in retail_gpus_p
+                                    if int(r.get("price_vnd") or 0) > 0
+                                    and str(r.get("product_name") or "").strip().casefold() == cname_p.casefold()
+                                ),
+                                None,
+                            )
+                            if r_hit is not None:
+                                r_shop = str(r_hit.get("retailer") or "").strip()
+                                p_note = f" *(tham khảo **~{format_vnd(int(r_hit['price_vnd']))}**{f', {r_shop}' if r_shop else ''})*"
+                        cand_rows_p.append(f"- {cname_p}{p_note}")
+                    result["answer"] += "\n\nCác phiên bản tương tự trong kho:\n" + "\n".join(cand_rows_p)
                 result["answer"] += "\n\nBạn gửi ảnh tem mặt sau có mã P/N hoặc ảnh GPU-Z để xác nhận phiên bản nhé."
             return suggestions
         if result.get("gpu_reference_checked") and not grounded_exact:
@@ -7901,9 +7920,28 @@ class SmartHardwareAdvisor:
             cat_prods = by_category.get(top_cat, []) if isinstance(by_category, dict) else []
             retail_prices = getattr(self.catalog, "retail_prices", None)
             retail_rows = retail_prices.by_category.get(top_cat, []) if retail_prices is not None else []
+            _BEGINNER_CAT_DESC: dict[str, str] = {
+                "GPU": "**Card đồ họa (GPU)** xử lý hình ảnh, chơi game 3D và tác vụ AI/dựng video, cắm vào khe PCIe dài trên bo mạch chủ.",
+                "CPU": "**Bộ vi xử lý (CPU)** là 'bộ não' tính toán chính của máy tính, gắn vào khe socket trên bo mạch chủ.",
+                "Mainboard": "**Bo mạch chủ (Mainboard)** là bảng mạch trung tâm kết nối toàn bộ CPU, RAM, ổ cứng SSD, card đồ họa và nguồn.",
+                "RAM": "**Bộ nhớ trong (RAM)** giúp máy mở nhiều ứng dụng cùng lúc mượt mà, cắm vào các khe dài cạnh CPU trên bo mạch chủ.",
+                "Storage": "**Ổ cứng (SSD/HDD)** dùng để cài Windows và lưu trữ lâu dài toàn bộ phần mềm, game, tài liệu.",
+                "PSU": "**Bộ nguồn (PSU)** chuyển đổi điện lưới thành nguồn điện ổn định nuôi toàn bộ linh kiện trong thùng máy.",
+                "Cooling": "**Tản nhiệt CPU** hút và đẩy nhiệt ra ngoài giúp CPU mát mẻ, không bị giảm xung khi chạy nặng.",
+                "Case": "**Vỏ máy tính (Case)** là khung bảo vệ linh kiện và tạo luồng gió làm mát cho cả dàn máy.",
+                "IoT": "**Bo mạch / bộ kit IoT** (vi điều khiển / mạch nhúng) dùng để học lập trình phần cứng, đọc cảm biến và điều khiển thiết bị thông minh.",
+                "Monitor": "**Màn hình (Monitor)** hiển thị hình ảnh từ máy tính, khác nhau chủ yếu ở kích thước, tấm nền và tần số quét (Hz).",
+                "Keyboard": "**Bàn phím (Keyboard)** là thiết bị nhập liệu chính cho công việc và chơi game.",
+                "Mouse": "**Chuột máy tính (Mouse)** là thiết bị điều khiển trỏ chuột, tối ưu theo độ nhạy DPI và cảm giác cầm.",
+                "Headset": "**Tai nghe (Headset)** dùng để nghe âm thanh, họp trực tuyến hoặc chơi game.",
+            }
             lines: list[str] = [
                 f"Dựa trên đối chiếu hình ảnh trong kho linh kiện (**{top_cat}**), các mẫu có ngoại hình gần nhất là:"
             ]
+            if any(k in _fold(query_text) for k in ("la gi", "lam gi", "gan o dau", "dung de", "khong ranh", "mu cong nghe")):
+                desc = _BEGINNER_CAT_DESC.get(top_cat)
+                if desc:
+                    lines.insert(0, f"💡 **Giải thích nhanh cho người mới**: {desc}\n")
             matched_offers: list[dict[str, Any]] = []
             for cand in prod_candidates[:3]:
                 cname = str(cand.get("product_name") or "").strip()
