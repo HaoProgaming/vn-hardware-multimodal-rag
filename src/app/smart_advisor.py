@@ -4227,8 +4227,13 @@ class SmartHardwareAdvisor:
             if hits:
                 chosen_cpu = hits[0]
 
-        want_amd = platform_override == "amd" or any(k in q_fold for k in ("amd", "ryzen", "am5", "am4", "x3d"))
-        want_intel = platform_override == "intel" or any(k in q_fold for k in ("intel", "core ultra", "lga1851", "lga1700", "i3", "i5", "i7", "i9"))
+        if platform_override == "amd":
+            want_amd, want_intel = True, False
+        elif platform_override == "intel":
+            want_amd, want_intel = False, True
+        else:
+            want_amd = any(k in q_fold for k in ("amd", "ryzen", "am5", "am4", "x3d"))
+            want_intel = any(k in q_fold for k in ("intel", "core ultra", "lga1851", "lga1700", "i3", "i5", "i7", "i9"))
         force_d5_cpu = (ram_type_override == "DDR5") or ("ddr5" in q_fold) or ("ddr6" in q_fold)
         force_d4_cpu = (ram_type_override == "DDR4") or ("ddr4" in q_fold and not force_d5_cpu)
 
