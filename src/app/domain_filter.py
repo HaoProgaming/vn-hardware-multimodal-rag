@@ -82,7 +82,9 @@ OOD_BLOCK_PATTERNS: tuple[str, ...] = (
 
 FOLLOWUP_CUES: tuple[str, ...] = (
     "toi uu nhat", "cai toi uu", "chot luon", "chot ngay", "len ngay", "len luon",
-    "gia ma", "gia sao", "bao nhieu", "con nao", "re hon", "dat hon", "mem hon", "tiet kiem", "main nao",
+    "gia ma", "gia sao", "gia nhieu", "gia nhiu", "bao nhieu", "bao nhiu", "con nao", "re hon", "dat hon", "mem hon", "tiet kiem", "main nao",
+    "con hang", "shop nao", "dai ly", "mua le", "ban le", "mua o dau",
+    "may loai", "may con", "may mau", "cua asu", "con asu", "cua giga", "cua msi", "cua zotac",
     "nguon bao nhieu", "du khong", "du ko", "duoc khong", "duoc ko", "dc ko", "dc khong",
     "lap vua", "lap sao", "dung sao", "noi day", "cam vao dau", "cam roi", "van khong len", "van k len", "van ko len",
     "k hien man", "khong hien man", "ko hien man", "k len man", "ko len man", "k len hinh", "ko len hinh",
@@ -189,8 +191,11 @@ def classify_domain(
         has_budget_or_spec_num = bool(
             re.search(r"\b\d+(?:[.,]\d+)?\s*(?:trieu|tr|cu|k|gb|tb|w|hz|mm|inch)\b", q_fold)
         )
+        is_short_confirm = q_fold.rstrip("?!. ") in (
+            "dr", "dung roi", "dung", "ok", "oke", "okay", "uk", "uh", "u", "co", "chot", "dong y", "duoc", "dc", "vang", "da",
+        )
         inherited = last_domain if last_domain in ("IN_DOMAIN_PC", "IN_DOMAIN_IOT") else "IN_DOMAIN_PC"
-        if fu_hits or has_budget_or_spec_num:
+        if fu_hits or has_budget_or_spec_num or is_short_confirm:
             return DomainDecision(
                 "CONTEXTUAL_FOLLOWUP",
                 0.85 if fu_hits else 0.72,

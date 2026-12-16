@@ -1,8 +1,8 @@
 {
   "run_id": "A1_P_minus_VQE",
   "system_key": "p_no_vqe",
-  "timestamp_utc": "2026-11-27T16:31:23.024385+00:00",
-  "git_commit": "63c5514",
+  "timestamp_utc": "2026-12-16T09:07:40.595119+00:00",
+  "git_commit": "e0ffdbc",
   "seed": 42,
   "hardware_profile": "local_rtx3050_4gb",
   "execution_mode": "local_verify",

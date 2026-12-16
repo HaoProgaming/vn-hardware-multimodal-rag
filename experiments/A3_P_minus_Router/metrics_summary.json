@@ -24,12 +24,12 @@
       "refusal_rate_pct": 14.75
     },
     "tier3_efficiency": {
-      "mean_t_retrieval_ms": 8.89,
-      "mean_t_vqe_ms": 54.05,
+      "mean_t_retrieval_ms": 9.17,
+      "mean_t_vqe_ms": 54.86,
       "mean_t_gen_ms": 0.2,
-      "mean_t_total_ms": 63.18,
-      "p95_t_total_ms": 122.39,
-      "mean_tokens_per_sec": 966711.31,
+      "mean_t_total_ms": 64.28,
+      "p95_t_total_ms": 124.74,
+      "mean_tokens_per_sec": 959079.03,
       "peak_vram_gb": 0.0
     },
     "error_taxonomy_counts": {
@@ -61,12 +61,12 @@
         "refusal_rate_pct": 0.0
       },
       "tier3_efficiency": {
-        "mean_t_retrieval_ms": 7.87,
+        "mean_t_retrieval_ms": 8.08,
         "mean_t_vqe_ms": 0.0,
-        "mean_t_gen_ms": 0.14,
-        "mean_t_total_ms": 8.04,
-        "p95_t_total_ms": 9.03,
-        "mean_tokens_per_sec": 1400195.07,
+        "mean_t_gen_ms": 0.15,
+        "mean_t_total_ms": 8.26,
+        "p95_t_total_ms": 9.62,
+        "mean_tokens_per_sec": 1378729.4,
         "peak_vram_gb": 0.0
       },
       "error_taxonomy_counts": {
@@ -96,12 +96,12 @@
         "refusal_rate_pct": 3.33
       },
       "tier3_efficiency": {
-        "mean_t_retrieval_ms": 9.86,
-        "mean_t_vqe_ms": 108.53,
-        "mean_t_gen_ms": 0.27,
-        "mean_t_total_ms": 118.71,
-        "p95_t_total_ms": 123.38,
-        "mean_tokens_per_sec": 722793.52,
+        "mean_t_retrieval_ms": 10.23,
+        "mean_t_vqe_ms": 110.64,
+        "mean_t_gen_ms": 0.28,
+        "mean_t_total_ms": 121.21,
+        "p95_t_total_ms": 126.67,
+        "mean_tokens_per_sec": 708748.79,
         "peak_vram_gb": 0.0
       },
       "error_taxonomy_counts": {
@@ -132,12 +132,12 @@
         "refusal_rate_pct": 54.0
       },
       "tier3_efficiency": {
-        "mean_t_retrieval_ms": 8.99,
-        "mean_t_vqe_ms": 53.41,
-        "mean_t_gen_ms": 0.17,
-        "mean_t_total_ms": 62.6,
-        "p95_t_total_ms": 122.4,
-        "mean_tokens_per_sec": 682362.38,
+        "mean_t_retrieval_ms": 9.21,
+        "mean_t_vqe_ms": 53.48,
+        "mean_t_gen_ms": 0.16,
+        "mean_t_total_ms": 62.89,
+        "p95_t_total_ms": 123.29,
+        "mean_tokens_per_sec": 705098.85,
         "peak_vram_gb": 0.0
       },
       "error_taxonomy_counts": {
@@ -168,12 +168,12 @@
         "refusal_rate_pct": 90.0
       },
       "tier3_efficiency": {
-        "mean_t_retrieval_ms": 7.11,
+        "mean_t_retrieval_ms": 7.24,
         "mean_t_vqe_ms": 0.0,
-        "mean_t_gen_ms": 0.13,
-        "mean_t_total_ms": 7.26,
-        "p95_t_total_ms": 7.85,
-        "mean_tokens_per_sec": 303843.52,
+        "mean_t_gen_ms": 0.12,
+        "mean_t_total_ms": 7.4,
+        "p95_t_total_ms": 7.95,
+        "mean_tokens_per_sec": 309656.48,
         "peak_vram_gb": 0.0
       },
       "error_taxonomy_counts": {
@@ -203,12 +203,12 @@
         "refusal_rate_pct": 18.0
       },
       "tier3_efficiency": {
-        "mean_t_retrieval_ms": 10.87,
-        "mean_t_vqe_ms": 106.82,
-        "mean_t_gen_ms": 0.21,
-        "mean_t_total_ms": 117.94,
-        "p95_t_total_ms": 123.36,
-        "mean_tokens_per_sec": 1060881.23,
+        "mean_t_retrieval_ms": 11.17,
+        "mean_t_vqe_ms": 106.96,
+        "mean_t_gen_ms": 0.2,
+        "mean_t_total_ms": 118.39,
+        "p95_t_total_ms": 123.97,
+        "mean_tokens_per_sec": 1100541.23,
         "peak_vram_gb": 0.0
       },
       "error_taxonomy_counts": {

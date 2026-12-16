@@ -1973,7 +1973,7 @@ class TestGpuRankingSwapAmdCostSavingAndDeepMultiTurn(unittest.TestCase):
 
             # 10. Strict OOD refusal even mid-session with an active PC build
             for ood_q in ("nay trời mấy độ", "trời nay có mưa khongo", "bạn ăn cơm chưa", "hôm nay thứ mấy"):
-                r_ood = svc.public_chat(query_text=ood_q, session_id=sid)
+                r_ood = svc.chat(query_text=ood_q, session_id=sid)
                 self.assertEqual(r_ood.get("route_state"), "BLURRY_OR_IRRELEVANT")
                 self.assertEqual(r_ood.get("model_name"), "smart_ood_guard")
                 self.assertNotIn("25 độ", r_ood["answer"])

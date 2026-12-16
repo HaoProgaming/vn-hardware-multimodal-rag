@@ -1,8 +1,8 @@
 {
   "run_id": "P_proposed_system",
   "system_key": "p",
-  "timestamp_utc": "2026-11-27T16:30:56.686508+00:00",
-  "git_commit": "63c5514",
+  "timestamp_utc": "2026-12-16T09:07:13.631531+00:00",
+  "git_commit": "e0ffdbc",
   "seed": 42,
   "hardware_profile": "local_rtx3050_4gb",
   "execution_mode": "local_verify",

@@ -1,8 +1,8 @@
 {
   "run_id": "B1_text_rag",
   "system_key": "b1",
-  "timestamp_utc": "2026-11-27T16:30:15.566582+00:00",
-  "git_commit": "63c5514",
+  "timestamp_utc": "2026-12-16T09:06:28.530093+00:00",
+  "git_commit": "e0ffdbc",
   "seed": 42,
   "hardware_profile": "local_rtx3050_4gb",
   "execution_mode": "local_verify",

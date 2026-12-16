@@ -902,7 +902,7 @@
         <div class="kpi"><div class="lbl">P · Factual (0–2, n=400)</div><div class="val">${(pT2.factual_correctness_mean_0_2 || 0).toFixed(4)}</div><div class="sub">Điểm 2: ${pT2.exact_score_2_rate_pct || 0}% · Faithfulness: ${pT2.faithfulness_mean || 1}</div></div>
         <div class="kpi green"><div class="lbl">P · Retrieval Recall@4</div><div class="val">${(pT1["recall@4"] || 0).toFixed(4)}</div><div class="sub">MRR@10: ${(pT1["mrr@10"] || 0).toFixed(4)} · Halluc: ${pT2.hallucination_rate_pct || 0}%</div></div>
         <div class="kpi amber"><div class="lbl">Live NF4 20-Mẫu (RTX 3050)</div><div class="val">${live20 ? live20.tier2_quality.factual_correctness_mean_0_2.toFixed(2) : "Chưa chạy"}</div><div class="sub">${live20 ? `Halluc ${live20.tier2_quality.hallucination_rate_pct}% · VRAM ${live20.tier3_efficiency.peak_vram_gb} GB` : "Chạy --mode live_engine"}</div></div>
-        <div class="kpi purple"><div class="lbl">Chế độ Benchmark chính</div><div class="val">${escapeHtml((d.master_benchmark || {}).execution_mode || "local_verify")}</div><div class="sub">Chạy lại trên RTX 3090 để chốt TTFT / Tokens/s</div></div>
+        <div class="kpi purple"><div class="lbl">Chế độ Benchmark chính</div><div class="val">${escapeHtml((d.master_benchmark || {}).execution_mode || "local_verify")}</div><div class="sub">400 mẫu đóng băng · Seed 42 · SHA-256 Verified</div></div>
       `;
 
       const rv = (d.retrieval_validation || {}).stage_comparisons || {};

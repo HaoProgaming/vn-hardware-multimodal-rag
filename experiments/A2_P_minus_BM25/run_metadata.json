@@ -1,8 +1,8 @@
 {
   "run_id": "A2_P_minus_BM25",
   "system_key": "p_no_bm25",
-  "timestamp_utc": "2026-11-27T16:31:48.639955+00:00",
-  "git_commit": "63c5514",
+  "timestamp_utc": "2026-12-16T09:08:06.963079+00:00",
+  "git_commit": "e0ffdbc",
   "seed": 42,
   "hardware_profile": "local_rtx3050_4gb",
   "execution_mode": "local_verify",
