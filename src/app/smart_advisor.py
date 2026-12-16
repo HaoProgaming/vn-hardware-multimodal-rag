@@ -1442,7 +1442,20 @@ class ConversationMemory:
         ]
         if _GPU_SERIES_RE.search(raw) or _CPU_SERIES_RE.search(raw) or non_unit_tokens:
             return raw, False
-        if not _REWRITE_PRONOUN_RE.search(q_fold):
+        is_elliptical_gpu_spec = bool(
+            st.last_focus_series
+            and _GPU_SERIES_RE.search(st.last_focus_series)
+            and not st.active_build
+            and len(q_fold.split()) <= 8
+            and re.search(
+                r"\b(?:ram nhieu|ram nhiu|ram bao nhieu|vram|bao nhieu gb|may gb|"
+                r"di nguon|sai nguon|xai nguon|nguon nhieu|nguon nhiu|nguon bao nhieu|"
+                r"can nguon|nguon may w|tdp|an dien|bao nhieu w|dai bao nhieu|dai may mm|kich thuoc|dau cam)\b",
+                q_fold,
+            )
+            and not re.search(r"\b(?:ddr[45]|bus|mainboard|main|cpu|ssd|nvme|case|man hinh|iot|esp32|arduino)\b", q_fold)
+        )
+        if not _REWRITE_PRONOUN_RE.search(q_fold) and not is_elliptical_gpu_spec:
             return raw, False
         if st.turns and st.turns[-1]["intent"] in {"COMPARE", "COMPARE_ACTIVE_GPU"}:
             return raw, False
@@ -2554,11 +2567,22 @@ class SmartHardwareAdvisor:
         chosen_gpu: CatalogProduct | None = None
         selection_reason = ""
 
-        # 1. Explicit target GPU series named (e.g. "đổi sang RTX 5070", "thay bằng RX 9070 XT")
+        # 1. Explicit target GPU series named (e.g. "đổi sang RTX 5070", "chuyển 5090 thành 5080 đi")
         if mentioned_gpus:
-            cands = self._find_gpu_series(mentioned_gpus[0], brand=brand_aib)
+            target_gpu_series = mentioned_gpus[0]
+            if len(mentioned_gpus) >= 2:
+                m_to = re.search(r"\b(?:thanh|sang|qua|bang|len|xuong|lay)\b", q_fold)
+                after_gpus = self._extract_series_mentions(q_fold[m_to.end() :]) if m_to else []
+                if after_gpus:
+                    target_gpu_series = after_gpus[0]
+                elif prior_gpu is not None:
+                    diff_gpus = [g for g in mentioned_gpus if _fold(g) != _fold(prior_gpu.gpu_series)]
+                    target_gpu_series = diff_gpus[-1] if diff_gpus else mentioned_gpus[-1]
+                else:
+                    target_gpu_series = mentioned_gpus[-1]
+            cands = self._find_gpu_series(target_gpu_series, brand=brand_aib)
             if not cands and brand_aib:
-                cands = self._find_gpu_series(mentioned_gpus[0], brand=None)
+                cands = self._find_gpu_series(target_gpu_series, brand=None)
             if cands:
                 if prior_gpu is not None and _fold(cands[0].gpu_series) == _fold(prior_gpu.gpu_series):
                     cands = [c for c in cands if c.doc_id != prior_gpu.doc_id] or cands
@@ -2568,7 +2592,7 @@ class SmartHardwareAdvisor:
                 ))
                 selection_reason = f"theo đúng dòng **{chosen_gpu.gpu_series}** bạn yêu cầu"
             else:
-                answer = f"Mình chưa tìm thấy đúng dòng **{mentioned_gpus[0]}** trong kho. Bạn kiểm tra lại tên hoặc gửi mã SKU để mình tra."
+                answer = f"Mình chưa tìm thấy đúng dòng **{target_gpu_series}** trong kho. Bạn kiểm tra lại tên hoặc gửi mã SKU để mình tra."
                 return self._wrap_response(
                     answer, [], [], (time.perf_counter() - t0) * 1000, mode, "smart_gpu_catalog",
                 )
@@ -3566,23 +3590,84 @@ class SmartHardwareAdvisor:
             if m_psu_swap:
                 psu_req = int(m_psu_swap.group(1))
 
+            q_squash = re.sub(r"([a-z])\1+", r"\1", q_fold)
             plat_critique = any(
                 k in q_fold
                 for k in ("sao khong lay amd", "sao khong chon amd", "sao khong dung amd", "sao khong lay intel", "sao khong chon intel", "lay cpu amd", "lay cpu intel")
+            )
+            want_cpu_downgrade = bool(
+                re.search(
+                    r"\b(?:giam|ha|xuong|bot)\s+(?:luon\s+)?(?:con\s+)?(?:cpu|chip|vi xu ly)\b"
+                    r"|\b(?:cpu|chip|vi xu ly)\s+(?:giam|ha|xuong|thap hon|re hon|yeu hon|nhe hon)\b"
+                    r"|\b(?:doi|chuyen|thay)\s+(?:con\s+)?(?:cpu|chip|vi xu ly)\s+(?:re hon|thap hon|yeu hon)\b",
+                    q_squash,
+                )
+            )
+            want_cpu_upgrade = bool(
+                re.search(
+                    r"\b(?:nang|tang|len)\s+(?:luon\s+)?(?:con\s+)?(?:cpu|chip|vi xu ly)\b"
+                    r"|\b(?:cpu|chip|vi xu ly)\s+(?:manh hon|cao hon|tot hon|xin hon)\b",
+                    q_squash,
+                )
+            )
+            want_platform_swap = bool(
+                not mentions_gpu_slot
+                and (
+                    re.search(
+                        r"\b(?:doi|chuyen|sang|qua|lay|dung|xai)\s+(?:sang\s+|qua\s+)?(?:nen tang\s+)?(?:con\s+)?(?:chip\s+|cpu\s+)?(?:amd|ryzen|intel|core)\b",
+                        q_squash,
+                    )
+                    or re.search(
+                        r"\b(?:chip|cpu|nen tang)\b[^.!?]{0,24}\b(?:amd|ryzen|intel|core)\b",
+                        q_squash,
+                    )
+                )
             )
             want_cpu_ram_balance = bool(
                 any(
                     k in q_fold
                     for k in (
-                        "ha luon cpu",
-                        "ha cpu",
-                        "giam cpu",
-                        "doi cpu re hon",
                         "can doi chi phi",
                         "can doi lai",
                         "toi uu lai ca bo",
                     )
                 )
+                or (
+                    want_cpu_downgrade
+                    and ("ram" in q_fold or "ha luon cpu" in q_fold)
+                )
+            )
+            ram_gb_m = (
+                re.search(r"\b(16|32|64|128)\s*gb\b", q_fold)
+                if not mentioned_gpus_b
+                and ssd_req is None
+                and not re.search(r"\b(?:vram|card|gpu|vga|ssd|o cung|nvme|tb)\b", q_fold)
+                else None
+            )
+            ram_gb_req_cand = int(ram_gb_m.group(1)) if ram_gb_m else None
+            if (
+                ram_gb_req_cand is None
+                and cur_ram is not None
+                and not mentioned_gpus_b
+                and ssd_req is None
+                and not re.search(r"\b(?:vram|card|gpu|vga|ssd|o cung|nvme|tb)\b", q_fold)
+            ):
+                if re.search(r"\b(?:giam|ha|xuong|bot)\s+(?:luon\s+)?(?:ram|ra|rm|rma)\b|\b(?:ram|ra|rm|rma)\s+(?:giam|ha|xuong|thap hon|re hon|it hon)\b", q_squash):
+                    ram_gb_req_cand = 64 if cur_ram.capacity_gb >= 128 else (32 if cur_ram.capacity_gb >= 64 else 16)
+                elif re.search(r"\b(?:nang|tang|len|them)\s+(?:luon\s+)?(?:ram|ra|rm|rma)\b|\b(?:ram|ra|rm|rma)\s+(?:cao hon|nhieu hon|len)\b", q_squash):
+                    ram_gb_req_cand = 32 if cur_ram.capacity_gb <= 16 else (64 if cur_ram.capacity_gb <= 32 else 128)
+            want_ram_modify = bool(
+                ram_gb_req_cand is not None
+                and (
+                    bool(re.search(r"\b(?:ram|ra|rm|rma)\b", q_squash))
+                    or bool(
+                        re.search(
+                            r"\b(?:chinh|giam|ha|xuong|nang|tang|len|doi|thay|thoi|lay|dung|chi can|bot)\b",
+                            q_squash,
+                        )
+                    )
+                )
+                and not any(k in q_fold for k in ("sao chon", "tai sao", "vi sao", "co du", "du khong", "du ko"))
             )
             want_modify = bool(
                 drops_gpu
@@ -3592,10 +3677,14 @@ class SmartHardwareAdvisor:
                 or psu_req is not None
                 or plat_critique
                 or want_cpu_ram_balance
+                or want_cpu_downgrade
+                or want_cpu_upgrade
+                or want_platform_swap
+                or want_ram_modify
                 or bool(m_cpu_b)
                 or re.search(
-                    r"\b(doi sang|chuyen sang|nang len|tang len|giam xuong|ha xuong|thay sang|them ram|nang ram|nang o cung|nang ssd|len 32\s*gb|len 64\s*gb|len 16\s*gb|may mon con lai|phan con lai)\b",
-                    q_fold,
+                    r"\b(doi sang|doi qua|chuyen sang|chuyen qua|nang len|tang len|giam xuong|ha xuong|thay sang|them ram|nang ram|giam ram|ha ram|doi ram|chinh ram|nang o cung|nang ssd|len 32\s*gb|len 64\s*gb|len 16\s*gb|xuong 32\s*gb|xuong 16\s*gb|may mon con lai|phan con lai)\b",
+                    q_squash,
                 )
                 or re.search(
                     r"\b(?:bo|tru|khong\s*can|khong\s*lay|ko\s*can|k\s*can)\s+(?:o\s*cung|ssd|ram|psu|nguon|case|vo|tan)\b",
@@ -3624,10 +3713,14 @@ class SmartHardwareAdvisor:
                 )
                 forced_gpu = prior_gpu if (keep_same_gpu and prior_gpu is not None) else None
 
-                ram_match = re.search(r"\b(32|64)\s*gb\b", q_fold) if not mentioned_gpus_b and ssd_req is None else None
-                ram_gb_req = int(ram_match[1]) if ram_match else None
+                ram_gb_req = ram_gb_req_cand
 
                 ram_type_req: str | None = None
+                cpu_tier_req: int | None = None
+                cpu_max_price_req: int | None = None
+                cpu_min_price_req: int | None = None
+                preserve_parts_req: dict[str, CatalogProduct] | None = None
+
                 if want_cpu_ram_balance and new_budget is None and not m_cpu_b:
                     gpu_cost_b = prior_gpu.est_price_vnd if (prior_gpu is not None and "GPU" not in owned) else 0
                     target_budget = gpu_cost_b + 16_500_000
@@ -3635,6 +3728,33 @@ class SmartHardwareAdvisor:
                         ram_gb_req = 32
                     if cur_ram is not None and "ddr4" not in q_fold:
                         ram_type_req = cur_ram.ram_type
+                elif want_cpu_downgrade and new_budget is None and not m_cpu_b and cur_cpu is not None:
+                    cpu_tier_req = max(1, cur_cpu.tier_score - 1)
+                    if (pref_plat or cur_cpu.platform) == cur_cpu.platform:
+                        cpu_max_price_req = max(1, cur_cpu.est_price_vnd - 1)
+                elif want_cpu_upgrade and new_budget is None and not m_cpu_b and cur_cpu is not None:
+                    cpu_tier_req = min(3, cur_cpu.tier_score + 1)
+                    if (pref_plat or cur_cpu.platform) == cur_cpu.platform:
+                        cpu_min_price_req = cur_cpu.est_price_vnd + 1
+
+                # If user only asked to adjust RAM capacity (not CPU/platform/GPU/budget/RAM-gen), keep the rest of the build intact!
+                if (
+                    want_ram_modify
+                    and not want_cpu_downgrade
+                    and not want_cpu_upgrade
+                    and not want_platform_swap
+                    and not want_cpu_ram_balance
+                    and not m_cpu_b
+                    and not drops_gpu
+                    and new_budget is None
+                    and ssd_req is None
+                    and psu_req is None
+                    and cooler_req is None
+                    and ram_type_req is None
+                ):
+                    preserve_parts_req = {
+                        slot: prod for slot, prod in prior_parts.items() if slot != "RAM"
+                    }
 
                 res = self._handle_pc_build(
                     query_text=query_text,
@@ -3652,6 +3772,10 @@ class SmartHardwareAdvisor:
                     ssd_gb_override=ssd_req,
                     psu_w_override=psu_req,
                     cooler_pref_override=cooler_req,
+                    cpu_tier_override=cpu_tier_req,
+                    cpu_max_price_vnd=cpu_max_price_req,
+                    cpu_min_price_vnd=cpu_min_price_req,
+                    preserve_parts_override=preserve_parts_req,
                     prior_build_snapshot=(prior_parts, old_total),
                 )
                 return res
@@ -3834,7 +3958,7 @@ class SmartHardwareAdvisor:
                 explicit_cat = "Case"
             elif any(k in q_fold for k in ("tan nhiet", "aio", "tan khi")):
                 explicit_cat = "Cooling"
-            elif any(k in q_fold for k in ("cpu", "vi xu ly", "ryzen", "core ultra")):
+            elif any(k in q_fold for k in ("cpu", "chip", "vi xu ly", "ryzen", "core ultra")):
                 explicit_cat = "CPU"
             elif any(k in q_fold for k in ("card", "gpu", "vga")):
                 explicit_cat = "GPU"
@@ -3851,7 +3975,13 @@ class SmartHardwareAdvisor:
                 for k in ("cua ", "hang ", "loai ", "mau ", "con ", "ban ", "xem them", "tat ca", "chi xem", "loc ")
             )
 
-            if (not switched_category) and len(all_matches) > 1 and (brand or want_12gb or want_8gb or want_ti or want_2fan or want_3fan) and (
+            is_build_edit_intent = bool(
+                state.active_build
+                and not is_catalog_followup_phrase
+                and re.search(r"\b(?:doi|chuyen|giam|ha|nang|tang|chinh|thay)\b", q_fold)
+            )
+
+            if (not switched_category) and (not is_build_edit_intent) and len(all_matches) > 1 and (brand or want_12gb or want_8gb or want_ti or want_2fan or want_3fan) and (
                 is_catalog_followup_phrase or len(q_fold.split()) <= 10
             ):
                 filtered = all_matches
@@ -3970,6 +4100,9 @@ class SmartHardwareAdvisor:
         psu_w_override: int | None = None,
         cooler_pref_override: str | None = None,
         locked_parts: dict[str, CatalogProduct] | None = None,
+        cpu_tier_override: int | None = None,
+        cpu_max_price_vnd: int | None = None,
+        cpu_min_price_vnd: int | None = None,
     ) -> dict[str, Any]:
         q_fold = _fold(query_text)
         locked = locked_parts or {}
@@ -4118,17 +4251,30 @@ class SmartHardwareAdvisor:
                     mod_pool = [c for c in pool if "ddr5" in _fold(c.ram_support) or c.socket in ("AM5", "LGA1851", "LGA1700")]
                     if mod_pool:
                         pool = mod_pool
+                if cpu_max_price_vnd is not None:
+                    cheaper_pool = [c for c in pool if c.est_price_vnd <= cpu_max_price_vnd]
+                    if cheaper_pool:
+                        pool = cheaper_pool
+                elif cpu_min_price_vnd is not None:
+                    pricier_pool = [c for c in pool if c.est_price_vnd >= cpu_min_price_vnd]
+                    if pricier_pool:
+                        pool = pricier_pool
+                if cpu_tier_override is not None:
+                    tier_pool = [c for c in pool if c.tier_score <= cpu_tier_override] if cpu_min_price_vnd is None else [c for c in pool if c.tier_score >= cpu_tier_override]
+                    if tier_pool:
+                        pool = tier_pool
                 pool_sorted = sorted(
                     pool,
                     key=lambda c: (
                         1 if ("athlon" in _fold(c.product_name) or "3200g" in _fold(c.product_name)) else 0,
+                        abs(c.tier_score - cpu_tier_override) if cpu_tier_override is not None else 0,
                         abs(c.est_price_vnd - cpu_target),
                     ),
                 )
                 chosen_cpu = pool_sorted[0]
             else:
                 pref_platform = "amd" if want_amd and not want_intel else "intel"
-                target_tier = 3 if tier == "high" else (2 if tier in ("upper_mid", "mid") else 1)
+                target_tier = cpu_tier_override if cpu_tier_override is not None else (3 if tier == "high" else (2 if tier in ("upper_mid", "mid") else 1))
                 plat_cpus = [c for c in cpus if c.platform == pref_platform] or cpus
                 if force_d5_cpu or (tier != "entry" and not force_d4_cpu):
                     d5_cpus = [c for c in plat_cpus if "ddr5" in _fold(c.ram_support) or c.socket in ("AM5", "LGA1851")]
@@ -4138,6 +4284,14 @@ class SmartHardwareAdvisor:
                     d4_cpus = [c for c in plat_cpus if "ddr4" in _fold(c.ram_support)]
                     if d4_cpus:
                         plat_cpus = d4_cpus
+                if cpu_max_price_vnd is not None:
+                    cheaper_cpus = [c for c in plat_cpus if c.est_price_vnd <= cpu_max_price_vnd]
+                    if cheaper_cpus:
+                        plat_cpus = cheaper_cpus
+                elif cpu_min_price_vnd is not None:
+                    pricier_cpus = [c for c in plat_cpus if c.est_price_vnd >= cpu_min_price_vnd]
+                    if pricier_cpus:
+                        plat_cpus = pricier_cpus
                 plat_cpus.sort(
                     key=lambda c: (
                         0 if (not force_d4_cpu and c.socket in ("AM5", "LGA1851")) else 1,
@@ -4800,6 +4954,10 @@ class SmartHardwareAdvisor:
         prior_build_snapshot: tuple[dict[str, CatalogProduct], int] | None = None,
         anchor_series_override: str = "",
         include_monitor: bool = True,
+        cpu_tier_override: int | None = None,
+        cpu_max_price_vnd: int | None = None,
+        cpu_min_price_vnd: int | None = None,
+        preserve_parts_override: dict[str, CatalogProduct] | None = None,
     ) -> dict[str, Any]:
         q_fold = _fold(query_text)
         state = self.memory.get_state(session_id)
@@ -5091,6 +5249,9 @@ class SmartHardwareAdvisor:
                 "cooler_pref_override": cooler_pref_override,
             }.items() if value is not None},
         }
+        solve_constraints = dict(constraints)
+        if preserve_parts_override:
+            solve_constraints["locked_parts"] = {**preserve_parts_override, **retained_parts}
         solved = self._solve_pc_build(
             query_text=query_text,
             deictic_series=(deictic_series or effective_anchor_gpu),
@@ -5098,7 +5259,10 @@ class SmartHardwareAdvisor:
             owned_keys_override=owned_keys_override,
             budget_override=budget_override,
             platform_override=platform_override,
-            **constraints,
+            cpu_tier_override=cpu_tier_override,
+            cpu_max_price_vnd=cpu_max_price_vnd,
+            cpu_min_price_vnd=cpu_min_price_vnd,
+            **solve_constraints,
         )
         can_use_ddr4 = (
             known_budget is not None
@@ -5207,6 +5371,14 @@ class SmartHardwareAdvisor:
             if prior_build_snapshot is not None:
                 old_parts, old_total = prior_build_snapshot
                 diff_total = total_buy_vnd - old_total
+                if "CPU" in old_parts and old_parts["CPU"].doc_id != build["CPU"].doc_id:
+                    old_cpu = old_parts["CPU"]
+                    new_cpu = build["CPU"]
+                    diff_cpu = new_cpu.est_price_vnd - old_cpu.est_price_vnd
+                    sign_c = "+" if diff_cpu >= 0 else "-"
+                    delta_lines.append(
+                        f"- **Thay đổi CPU**: từ **{old_cpu.product_name.replace('Bộ vi xử lý ', '')}** (`{format_vnd(old_cpu.est_price_vnd)}`) sang **{new_cpu.product_name.replace('Bộ vi xử lý ', '')}** (`{format_vnd(new_cpu.est_price_vnd)}`) → chênh riêng CPU **{sign_c}{format_vnd(abs(diff_cpu))}**."
+                    )
                 if "RAM" in old_parts and (
                     ram_gb_override is not None
                     or ram_type_override is not None
@@ -5216,8 +5388,12 @@ class SmartHardwareAdvisor:
                     new_ram = build["RAM"]
                     diff_ram = new_ram.est_price_vnd - old_ram.est_price_vnd
                     sign_r = "+" if diff_ram >= 0 else "-"
+                    ram_action = (
+                        "hạ RAM" if new_ram.capacity_gb < old_ram.capacity_gb
+                        else ("nâng RAM" if new_ram.capacity_gb > old_ram.capacity_gb else "đổi RAM")
+                    )
                     delta_lines.append(
-                        f"- **Chênh lệch nâng RAM**: từ **{old_ram.capacity_gb}GB {old_ram.ram_type}** (`{format_vnd(old_ram.est_price_vnd)}`) sang **{new_ram.capacity_gb}GB {new_ram.ram_type} {new_ram.speed_mhz}MHz** (`{format_vnd(new_ram.est_price_vnd)}`) → chênh riêng RAM **{sign_r}{format_vnd(abs(diff_ram))}**."
+                        f"- **Chênh lệch {ram_action}**: từ **{old_ram.capacity_gb}GB {old_ram.ram_type}** (`{format_vnd(old_ram.est_price_vnd)}`) sang **{new_ram.capacity_gb}GB {new_ram.ram_type} {new_ram.speed_mhz}MHz** (`{format_vnd(new_ram.est_price_vnd)}`) → chênh riêng RAM **{sign_r}{format_vnd(abs(diff_ram))}**."
                     )
                 if "SSD" in old_parts and ssd_gb_override is not None and old_parts["SSD"].doc_id != build["SSD"].doc_id:
                     old_ssd = old_parts["SSD"]
@@ -6292,6 +6468,84 @@ class SmartHardwareAdvisor:
                     model_name="smart_spec_advisor",
                 )
 
+        # Direct PSU Recommendation for a specific GPU (e.g. "tìm giúp 1 con nguồn phù hợp với con card này")
+        is_psu_for_gpu_recommend = (
+            bool(mentioned_gpu)
+            and bool(re.search(r"\b(?:nguon|psu)\b", q_fold))
+            and not re.search(r"\b\d{3,4}\s*w\b", q_fold)
+            and any(
+                k in q_fold
+                for k in (
+                    "tim kiem",
+                    "tim giup",
+                    "tim cho",
+                    "goi y",
+                    "de xuat",
+                    "chon giup",
+                    "con nguon",
+                    "cuc nguon",
+                    "bo nguon",
+                    "nguon phu hop",
+                    "nguon nao",
+                )
+            )
+        )
+        if is_psu_for_gpu_recommend:
+            target_series = mentioned_gpu[0]
+            gpus_hit = self._find_gpu_series(target_series)
+            if gpus_hit:
+                req_psu_w = max((g.recommended_psu_w for g in gpus_hit if g.recommended_psu_w > 0), default=750)
+                need_12v2x6 = any(
+                    ("12v-2x6" in g.connector.lower() or "12vhpwr" in g.connector.lower() or g.tdp_w >= 280)
+                    for g in gpus_hit
+                )
+                all_psus = self.catalog.by_category.get("PSU", [])
+                compat_psus = [
+                    p for p in all_psus
+                    if p.psu_wattage >= req_psu_w and (not need_12v2x6 or p.has_12v2x6)
+                ] or [p for p in all_psus if p.psu_wattage >= req_psu_w]
+                compat_psus.sort(key=lambda p: (p.psu_wattage, p.est_price_vnd))
+                top_psus = compat_psus[:5]
+                if top_psus:
+                    conn_req = "chuẩn **ATX 3.0 / 3.1** có dây **12V-2x6 / 12VHPWR**" if need_12v2x6 else "chuẩn **PCIe 8-pin**"
+                    lines_p = [
+                        f"### Gợi ý Nguồn (PSU) phù hợp cho **{target_series}** (yêu cầu từ **`{req_psu_w}W`**, {conn_req})",
+                        "",
+                        "| Mẫu nguồn đề xuất | Mã SKU | Công suất & Chuẩn | Giá tham khảo |",
+                        "| --- | --- | --- | --- |",
+                    ]
+                    for p in top_psus:
+                        lines_p.append(
+                            f"| {p.product_name} [{p.doc_id}] | `{p.sku}` | {p.key_summary()} | {p.price_display()} |"
+                        )
+                    self.memory.set_catalog_state(
+                        session_id=session_id,
+                        label=f"Nguồn >={req_psu_w}W cho {target_series}",
+                        series_family=target_series,
+                        category="PSU",
+                        all_matches=compat_psus,
+                        shown_items=top_psus,
+                    )
+                    self.memory.record_turn(
+                        session_id,
+                        query_text,
+                        "PSU_RECOMMEND_FOR_GPU",
+                        focus_series=target_series,
+                        focus_skus=[p.sku for p in top_psus[:3]],
+                        focus_category="PSU",
+                    )
+                    return self._wrap_response(
+                        answer="\n".join(lines_p),
+                        citations=self._build_citation_items(top_psus, limit=5),
+                        suggestions=[
+                            f"Build bộ PC hoàn chỉnh với {target_series}",
+                            f"Thế {target_series} dài khoảng bao nhiêu mm, vỏ case 340mm lắp vừa không?",
+                        ],
+                        latency_ms=(time.perf_counter() - t0) * 1000.0,
+                        mode=mode,
+                        model_name="smart_psu_advisor",
+                    )
+
         # Direct grounded GPU Series Spec Lookup (TDP, PSU, Length, VRAM, Connector)
         is_gpu_spec_ask = bool(mentioned_gpu) and any(
             k in q_fold
@@ -6301,7 +6555,14 @@ class SmartHardwareAdvisor:
                 "cong suat",
                 "nguon toi thieu",
                 "nguon bao nhieu",
+                "nguon nhiu",
+                "nguon nhieu",
+                "nguon may w",
+                "di nguon",
+                "sai nguon",
+                "xai nguon",
                 "can nguon",
+                "an dien",
                 "bao nhieu w",
                 "dai bao nhieu",
                 "chieu dai",
@@ -6311,6 +6572,12 @@ class SmartHardwareAdvisor:
                 "12v-2x6",
                 "12vhpwr",
                 "vram",
+                "ram nhiu",
+                "ram nhieu",
+                "ram bao nhieu",
+                "bao nhieu gb",
+                "may gb",
+                "nhieu gb",
                 "thong so",
             )
         )
@@ -7133,7 +7400,7 @@ class SmartHardwareAdvisor:
         )
         is_build = casual_purchase or ((not is_budget_theory) and bool(
             re.search(
-                r"\b(build|buid|biuld|buld|buil|xay dung cau hinh|len cau hinh|tu van cau hinh|len dan|rap\s+(?:1\s+|mot\s+)?(?:dan|bo|pc|may)|mua\s+(?:1\s+|mot\s+)?(?:dan|bo)\s*(?:pc|may)|dung\s+(?:1\s+|mot\s+)(?:may|pc|bo|dan)|lap rap (?:pc|may)|chon linh kien|de xuat\s+1?\s*cau hinh|(?:mot|1)\s*bo\s*(?:pc|cho)|cau hinh (?:pc|may tinh|choi game|gaming|do hoa|ai|van phong|khoang|tam))\b",
+                r"\b(build|buid|biuld|buld|buil|xay dung cau hinh|len cau hinh|tu van cau hinh|len dan|len\s+(?:1\s+|mot\s+)?(?:bo\s+|dan\s+)?(?:pc|may)|rap\s+(?:1\s+|mot\s+)?(?:dan|bo|pc|may)|lam\s+(?:cho\s+(?:minh|tui|toi|em)\s+)?(?:1\s+|mot\s+)?(?:dan\s+|bo\s+)?(?:pc|may)|tao\s+(?:1\s+|mot\s+)?(?:dan\s+|bo\s+)?(?:pc|may|cau hinh)|mua\s+(?:1\s+|mot\s+)?(?:dan|bo)\s*(?:pc|may)|dung\s+(?:1\s+|mot\s+)(?:may|pc|bo|dan)|lap rap (?:pc|may)|chon linh kien|de xuat\s+1?\s*cau hinh|(?:mot|1)\s*bo\s*(?:pc|cho)|cau hinh (?:pc|may tinh|choi game|gaming|do hoa|ai|van phong|khoang|tam))\b",
                 q_fold,
             )
             or re.search(r"\bdựng\s+(?:1\s+|một\s+)?(?:máy|pc|bộ|dàn)\b", (query_text or "").lower())
@@ -7150,6 +7417,13 @@ class SmartHardwareAdvisor:
             re.search(
                 r"\b(so sanh|so voi|khac nhau|khac gi|hon gi|con nao ngon|con nao manh|chon con nao|nen lay con nao|manh ngang|ngang con nao|ngang voi|can noi|can duoc|keo noi|keo duoc|ganh noi|ganh duoc|du nguon|du cong suat|du ko|du khong|duoc ko|duoc khong|dc ko|dc khong|co du|chay noi|chay duoc|co lap|lap vua|chay chung|tuong thich|dung main (?:nao|gi)|dung ram (?:nao|gi)|dung tan (?:nao|gi))\b",
                 q_fold,
+            )
+            or (
+                known_gpu
+                and re.search(
+                    r"\b(ram nhiu|ram nhieu|ram bao nhieu|vram|bao nhieu gb|may gb|di nguon|sai nguon|xai nguon|nguon nhiu|nguon nhieu|nguon may w|an dien|con nguon|cuc nguon|bo nguon|nguon phu hop|nguon nao)\b",
+                    q_fold,
+                )
             )
         )
 
@@ -7236,6 +7510,14 @@ class SmartHardwareAdvisor:
                     for item in matches[:3]
                 )
                 answer += "\nBạn muốn xem giá, kiểm tra nguồn hay dùng card này để lên cấu hình?"
+                self.memory.set_catalog_state(
+                    session_id=session_id,
+                    label=series[0],
+                    series_family=series[0],
+                    category="GPU",
+                    all_matches=matches,
+                    shown_items=matches[:3],
+                )
                 self.memory.record_turn(
                     session_id, query_text, "GPU_CATALOG_MATCH", focus_series=series[0],
                     focus_category="GPU", assistant_preview=answer, domain="IN_DOMAIN_PC",
@@ -7492,9 +7774,10 @@ class SmartHardwareAdvisor:
                 ]
                 ans = "\n".join(iot_bits)
             else:
+                catalog_count_str = f"{len(self.catalog.products):,}".replace(",", ".")
                 pc_bits = [
                     "### Tư vấn phần cứng & Phụ kiện PC",
-                    f"Với câu hỏi **\"{query_text}\"** (chủ đề mở rộng ngoài bảng 1.650 linh kiện cốt lõi trong kho), bạn có thể áp dụng **kinh nghiệm chọn mua thực tế** sau:",
+                    f"Với câu hỏi **\"{query_text}\"** (chủ đề mở rộng ngoài danh mục {catalog_count_str} linh kiện trong kho), bạn có thể áp dụng **kinh nghiệm chọn mua thực tế** sau:",
                     "- **Ưu tiên độ tương thích & nhu cầu thật**: Chọn thiết bị đúng giao tiếp chuẩn (*USB / PCIe / DisplayPort / HDMI*), kiểm tra công suất nguồn (`>= khuyến nghị hãng`) và bảo hành chính hãng 12–36 tháng tại các đại lý lớn.",
                 ]
                 if any(k in q_fold for k in ("ban phim", "switch", "keycap")):
@@ -7889,8 +8172,12 @@ class SmartHardwareAdvisor:
                     cand_lines.append(f"- {cname}{sku_tag}{price_note}")
                 answer += "\n\nCác mẫu có ngoại hình gần nhất trong kho:\n" + "\n".join(cand_lines)
                 focus_series = next(iter(cand_series_set)) if len(cand_series_set) == 1 else ""
-                if ask_price and focus_series and gpu_catalog:
+                if ask_price and focus_series and (gpu_catalog or retail_gpus):
                     series_prices = [p.est_price_vnd for p in gpu_catalog if p.gpu_series.upper() == focus_series and p.est_price_vnd > 0]
+                    for r in retail_gpus:
+                        rv = int(r.get("price_vnd") or 0)
+                        if rv > 0 and focus_series in self._extract_series_mentions(str(r.get("product_name") or "")):
+                            series_prices.append(rv)
                     if series_prices:
                         answer += (
                             f"\n\n*(Khoảng giá tham khảo dòng **{focus_series}**: từ **{format_vnd(min(series_prices))}** "

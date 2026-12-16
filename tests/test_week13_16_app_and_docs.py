@@ -1832,6 +1832,140 @@ class TestGpuRankingSwapAmdCostSavingAndDeepMultiTurn(unittest.TestCase):
         self.assertIsNotNone(hist)
         self.assertLessEqual(len(hist["messages"]), 4)
 
+    def test_transcript_fixes_swap_5090_to_5080_psu_recommend_and_vram_ask(self) -> None:
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        try:
+            sid = "replay-pub-mxhpwb6u"
+            # 1. "ram nhiu" on GPU -> direct VRAM/TDP spec answer
+            r_vram = svc.public_chat(
+                query_text="VGA ASUS ROG Astral GeForce RTX 5090 32GB GDDR7 BTF Edition ram nhiu",
+                session_id=sid,
+            )
+            self.assertIn("32GB", r_vram["answer"])
+            self.assertIn("575W", r_vram["answer"])
+            self.assertNotIn("Mình tìm thấy", r_vram["answer"])
+
+            # 2. "tìm kiếm giúp tôi 1 con nguồn phù hợp với con card này" -> recommends >=1000W PSU table, not GPUs
+            r_psu = svc.public_chat(
+                query_text="tìm kiếm giúp tôi 1 con nguồn phù hợp với con card này",
+                session_id=sid,
+            )
+            self.assertIn("Gợi ý Nguồn (PSU)", r_psu["answer"])
+            self.assertIn("1000W", r_psu["answer"])
+            self.assertNotIn("Mình tìm thấy", r_psu["answer"])
+
+            # 3. "build opc" -> "đr" -> "chuyển 5090 thành 5080 đi" -> swaps to RTX 5080 (not another RTX 5090)
+            svc.public_chat(query_text="build opc", session_id=sid)
+            svc.public_chat(query_text="đr", session_id=sid)
+            r_swap = svc.public_chat(query_text="chuyển 5090 thành 5080 đi", session_id=sid)
+            ab = svc.advisor.memory.get_state(sid).active_build
+            self.assertIsNotNone(ab)
+            self.assertEqual(ab["parts"]["GPU"].gpu_series, "RTX 5080")
+            self.assertIn("RTX 5080", r_swap["answer"])
+
+            # 4. Elliptical pronoun-less follow-ups after GPU focus ("ram nhiu" -> "ý là ram bao nhiu gb" -> "đi nguồn nhiu")
+            sid_ell = "replay-pub-mxhr2v5n"
+            svc.public_chat(query_text="RTX 5090 giá bao nhiêu?", session_id=sid_ell)
+            e1 = svc.public_chat(query_text="ram nhiu", session_id=sid_ell)
+            self.assertIn("32GB", e1["answer"])
+            self.assertIn("RTX 5090", e1["answer"])
+            e2 = svc.public_chat(query_text="ý là ram bao nhiu gb", session_id=sid_ell)
+            self.assertIn("32GB", e2["answer"])
+            self.assertIn("RTX 5090", e2["answer"])
+            e3 = svc.public_chat(query_text="đi nguồn nhiu", session_id=sid_ell)
+            self.assertIn("1000W", e3["answer"])
+            self.assertNotIn("450W", e3["answer"])
+            self.assertNotIn("550W", e3["answer"])
+        finally:
+            svc.close()
+
+    def test_transcript_pub_mxptp1uz_build_cpu_downgrade_amd_and_ram_32gb(self) -> None:
+        svc = MultimodalAssistantService(mode="local_verify", telemetry_path=None, enable_web_search=False)
+        try:
+            sid = "replay-pub-mxptp1uz-hmpc"
+            # 1. Price lookups followed by "lam 1 pc 5070" must build PC directly (not just list GPU models)
+            svc.public_chat(query_text="gia 5080", session_id=sid)
+            svc.public_chat(query_text="gia 5070", session_id=sid)
+            svc.public_chat(query_text="gia 5090", session_id=sid)
+
+            r_build5070 = svc.public_chat(query_text="lam 1 pc 5070", session_id=sid)
+            ab5070 = svc.advisor.memory.get_state(sid).active_build
+            self.assertIsNotNone(ab5070)
+            self.assertEqual(ab5070["parts"]["GPU"].gpu_series, "RTX 5070")
+            self.assertIn("Bảng Cấu hình Chi tiết", r_build5070["answer"])
+            self.assertNotIn("Mình tìm thấy", r_build5070["answer"])
+
+            # 2. Switch focus to 5080 and build
+            svc.public_chat(query_text="5080 thi sao", session_id=sid)
+            r_build5080 = svc.public_chat(query_text="len cau hinh cho con nay", session_id=sid)
+            ab5080 = svc.advisor.memory.get_state(sid).active_build
+            self.assertIsNotNone(ab5080)
+            self.assertEqual(ab5080["parts"]["GPU"].gpu_series, "RTX 5080")
+            cpu_before_down = ab5080["parts"]["CPU"]
+            self.assertIn("RTX 5080", r_build5080["answer"])
+
+            # 3. "giam chip xuong" -> must downgrade CPU in active RTX 5080 build (never fallback to RX 6600!)
+            r_down_cpu = svc.public_chat(query_text="giam chip xuong", session_id=sid)
+            ab_down = svc.advisor.memory.get_state(sid).active_build
+            self.assertEqual(ab_down["parts"]["GPU"].gpu_series, "RTX 5080")
+            self.assertLess(ab_down["parts"]["CPU"].est_price_vnd, cpu_before_down.est_price_vnd)
+            self.assertNotIn("RX 6600", r_down_cpu["answer"])
+            self.assertNotIn("chủ đề mở rộng", r_down_cpu["answer"])
+            self.assertNotIn("vượt trần", r_down_cpu["answer"])
+
+            # 4. "giam chip doi qua amd" -> must switch CPU platform to AMD on RTX 5080 (never RTX 5090 catalog filter!)
+            r_amd = svc.public_chat(query_text="giam chip doi qua amd", session_id=sid)
+            ab_amd = svc.advisor.memory.get_state(sid).active_build
+            self.assertEqual(ab_amd["parts"]["GPU"].gpu_series, "RTX 5080")
+            self.assertEqual(ab_amd["parts"]["CPU"].platform, "amd")
+            self.assertNotIn("RTX 5090", r_amd["answer"])
+            self.assertNotIn("không có mẫu nào khớp bộ lọc", r_amd["answer"])
+
+            # 5. Fresh AMD + 5080 build (64GB RAM) -> "ram 32gb thoi" -> lowers RAM to 32GB while keeping CPU & GPU
+            r_amd_5080 = svc.public_chat(query_text="tui muon build cho chip amd voi 5080", session_id=sid)
+            ab_amd_full = svc.advisor.memory.get_state(sid).active_build
+            self.assertEqual(ab_amd_full["parts"]["GPU"].gpu_series, "RTX 5080")
+            self.assertEqual(ab_amd_full["parts"]["CPU"].platform, "amd")
+            self.assertEqual(ab_amd_full["parts"]["RAM"].capacity_gb, 64)
+            cpu_amd_id = ab_amd_full["parts"]["CPU"].doc_id
+            self.assertIn("RTX 5080", r_amd_5080["answer"])
+
+            r_ram32 = svc.public_chat(query_text="ram 32gb thoi", session_id=sid)
+            ab_ram32 = svc.advisor.memory.get_state(sid).active_build
+            self.assertEqual(ab_ram32["parts"]["RAM"].capacity_gb, 32)
+            self.assertEqual(ab_ram32["parts"]["CPU"].doc_id, cpu_amd_id)
+            self.assertEqual(ab_ram32["parts"]["GPU"].gpu_series, "RTX 5080")
+            self.assertIn("hạ RAM", r_ram32["answer"])
+            self.assertNotIn("Mình vẫn đang giữ cấu hình PC", r_ram32["answer"])
+
+            # 6. Typo follow-up "chinh ra xxuong 32gb" after raising to 64GB -> still lowers RAM cleanly
+            svc.public_chat(query_text="ram 64gb", session_id=sid)
+            self.assertEqual(svc.advisor.memory.get_state(sid).active_build["parts"]["RAM"].capacity_gb, 64)
+            r_typo = svc.public_chat(query_text="chinh ra xxuong 32gb", session_id=sid)
+            ab_typo = svc.advisor.memory.get_state(sid).active_build
+            self.assertEqual(ab_typo["parts"]["RAM"].capacity_gb, 32)
+            self.assertEqual(ab_typo["parts"]["GPU"].gpu_series, "RTX 5080")
+            self.assertNotIn("chủ đề mở rộng", r_typo["answer"])
+            self.assertNotIn("RTX 5090", r_typo["answer"])
+
+            # 7. Numberless RAM downgrade/upgrade ("giam ram xuong" -> 16GB, "nang ram len" -> 32GB)
+            r_ram_down = svc.public_chat(query_text="giam ram xuong", session_id=sid)
+            self.assertEqual(svc.advisor.memory.get_state(sid).active_build["parts"]["RAM"].capacity_gb, 16)
+            self.assertNotIn("chủ đề mở rộng", r_ram_down["answer"])
+            r_ram_up = svc.public_chat(query_text="nang ram len", session_id=sid)
+            self.assertEqual(svc.advisor.memory.get_state(sid).active_build["parts"]["RAM"].capacity_gb, 32)
+            self.assertNotIn("chủ đề mở rộng", r_ram_up["answer"])
+
+            # 8. Brand-consistent reference URLs: Corsair/Seasonic PSU must never link to Ocypus/Cooler Master
+            psu_part = svc.advisor.memory.get_state(sid).active_build["parts"]["PSU"]
+            if psu_part.price_source:
+                self.assertIn(psu_part.brand.lower(), psu_part.price_source["matched_product"].lower())
+            gpu_part = svc.advisor.memory.get_state(sid).active_build["parts"]["GPU"]
+            if gpu_part.price_source and "astral" in gpu_part.product_name.lower():
+                self.assertIn("astral", gpu_part.price_source["matched_product"].lower())
+        finally:
+            svc.close()
+
 
 if __name__ == "__main__":
     unittest.main()

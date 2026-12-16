@@ -168,8 +168,26 @@ class RetailPriceIndex:
             if len(candidates) < (1 if category in {"CPU", "GPU"} else 2):
                 return None
             major_brand = [offer for offer in candidates if fold_vi(offer["brand"]) == fold_vi(product.brand)]
-            if len(major_brand) >= 2 or (major_brand and category == "GPU"):
+            if major_brand:
                 candidates = major_brand
+                # Prefer matching product sub-line (e.g., ROG/ASTRAL/STRIX vs TUF vs PRIME) when available
+                subline_tokens = (
+                    "astral", "strix", "rog", "tuf", "prime", "dual", "proart",
+                    "aorus", "windforce", "gaming", "eagle", "aero",
+                    "suprim", "vanguard", "ventus", "shadow", "trio",
+                    "dominator", "vengeance", "trident", "fury",
+                )
+                prod_lines = [tok for tok in subline_tokens if re.search(rf"\b{tok}\b", name)]
+                if prod_lines:
+                    line_matched = [
+                        offer for offer in candidates
+                        if any(re.search(rf"\b{tok}\b", fold_vi(offer["product_name"])) for tok in prod_lines)
+                    ]
+                    if line_matched:
+                        candidates = line_matched
+            elif category == "PSU" and product.brand:
+                # Never attach a different PSU brand's URL (e.g., Ocypus/Cooler Master) to a Corsair/Seasonic PSU
+                return None
             row = candidates[(len(candidates) - 1) // 2]
             match = "comparable"
         return row["price_vnd"], {
