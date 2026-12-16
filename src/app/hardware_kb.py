@@ -753,8 +753,20 @@ _PLAYBOOK_ENTRIES: tuple[PlaybookEntry, ...] = (
         phrases=(
             "quat quay nhung khong len hinh",
             "khong len hinh",
+            "k len hinh",
+            "ko len hinh",
             "bat may khong len man",
             "khong len man hinh",
+            "khong hien man",
+            "k hien man",
+            "ko hien man",
+            "cam nguon k hien man",
+            "cam nguon khong hien man",
+            "cam roi ma van khong len",
+            "cam roi van khong len",
+            "van khong len",
+            "van k len",
+            "van ko len",
             "man hinh den thui",
             "den man hinh",
             "man hinh toi om",
@@ -1752,7 +1764,10 @@ def beginner_hardware_answer(query: str, previous_topic: str = "") -> tuple[str,
             "Nếu thấy lửa, khói nhiều hoặc ổ cắm nóng, đừng chạm vào thiết bị. Rời khỏi khu vực và gọi cứu hỏa nếu có cháy. "
             "Đừng bật máy lại hoặc mở bộ nguồn. Nhờ kỹ thuật viên kiểm tra trước khi dùng tiếp."
         )
-    no_display = re.search(r"\b(?:man(?: hinh)? den|mat hinh|khong len hinh|khong co tin hieu)\b", text)
+    no_display = re.search(
+        r"\b(?:man(?: hinh)? den|mat hinh|(?:khong|k|ko)\s+(?:len|hien)\s+(?:hinh|man(?:\s+hinh)?)|khong co tin hieu|van\s+(?:khong|k|ko)\s+len)\b",
+        text,
+    )
     if no_display and not re.search(r"\b(?:bip|beep)\b", text) and re.search(
         r"\b(?:moi (?:rap|lap)|(?:rap|lap) (?:xong|may xong|pc xong))\b", text
     ):

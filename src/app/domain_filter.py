@@ -67,28 +67,35 @@ _STRONG_IOT_TERMS: set[str] = {
 }
 
 OOD_BLOCK_PATTERNS: tuple[str, ...] = (
-    r"\b(thoi tiet|du bao thoi tiet|troi mua|troi nang|nhiet do ngoai troi)\b",
+    r"\b(thoi tiet|du bao thoi tiet|du bao mua|troi mua|troi nang|nhiet do ngoai troi|do am khong khi|ap thap|bao so)\b",
+    r"\b(?:troi\s+(?:hom\s+nay|nay|ngay\s+mai|mai|toi\s+nay)?\s*(?:co\s+mua|may\s+do|bao\s+nhieu\s+do|nang\s+khong|lanh\s+khong|nong\s+khong))\b",
+    r"\b(?:(?:hom\s+nay|ngay\s+mai|toi\s+nay|nay|mai)\s+(?:troi\s+)?(?:co\s+mua|may\s+do|bao\s+nhieu\s+do|nang\s+khong|lanh\s+khong|thu\s+may|ngay\s+may))\b",
+    r"\b(may gio roi|bay gio la may gio|an com chua|an gi ngon|uong gi ngon|ke chuyen cuoi|truyen cuoi|cung hoang dao|than so hoc)\b",
     r"\b(gia vang|sjc|do la|usd hom nay|ty gia|chung khoan|co phieu|bitcoin|crypto|coin|forex)\b",
     r"\b(nau an|cong thuc nau|mon ngon|quan an|nha hang|cach nau|pho bo|bun cha|tra sua|ca phe|banh mi)\b",
     r"\b(bong da|ty so|tran dau|world cup|euro|champions league|mu vs|arsenal|chelsea|ngoai hang anh)\b",
     r"\b(phuong trinh|dao ham|tich phan|bai van|ta con meo|lam tho|soan van|giai toan|mon toan|mon van)\b",
     r"\b(iphone\s*\d+|samsung galaxy|xiaomi|oppo|vivo|dien thoai|xe may|o to|sh mode|vinfast)\b",
     r"\b(thu tuong|tong thong|bau cu|phap luat|luat su|tu vi|boi toan|xo so|vietlott)\b",
-    r"\b(phim hay|bai hat|ca si|tinh yeu|that tinh|hen ho)\b",
+    r"\b(phim hay|bai hat|ca si|tinh yeu|that tinh|hen ho|du lich|khach san|ve may bay)\b",
 )
 
 FOLLOWUP_CUES: tuple[str, ...] = (
     "toi uu nhat", "cai toi uu", "chot luon", "chot ngay", "len ngay", "len luon",
     "gia ma", "gia sao", "bao nhieu", "con nao", "re hon", "dat hon", "mem hon", "tiet kiem", "main nao",
     "nguon bao nhieu", "du khong", "du ko", "duoc khong", "duoc ko", "dc ko", "dc khong",
-    "lap vua", "lap sao", "dung sao", "noi day", "cam vao dau", "lam gi tiep", "tiep theo",
+    "lap vua", "lap sao", "dung sao", "noi day", "cam vao dau", "cam roi", "van khong len", "van k len", "van ko len",
+    "k hien man", "khong hien man", "ko hien man", "k len man", "ko len man", "k len hinh", "ko len hinh",
+    "bi loi gi", "bi gi vay", "bi j vay", "lam gi tiep", "tiep theo",
     "vua roi", "vua nay", "o tren", "cau hinh tren", "bo tren", "con do", "con nay", "cai do", "cai nay", "con cu", "card cu",
     "card khac", "con khac", "mau khac", "doi card", "thay card", "chuyen card", "ha card", "nang card",
-    "mau do", "mau nay", "doi sang", "chuyen sang", "chuyen qua", "doi qua", "nang len", "giam xuong", "ha xuong", "ha luon", "bo ra",
+    "mau do", "mau nay", "doi sang", "doi thanh", "thay thanh", "chuyen sang", "chuyen qua", "doi qua",
+    "nang len", "giam xuong", "ha xuong", "ha luon", "chinh ", "bo ra", "giu lai", "giu nguyen",
     "co nong khong", "co on khong", "on chua", "vi sao", "tai sao", "chi tiet", "giai thich",
     "sao khong lay", "sao khong chon", "sao chon", "doi cu", "doi moi",
     "dau tien", "thu nhat", "thu hai", "thu ba", "re nhat", "manh nhat", "tot nhat", "ngon nhat", "dang mua", "manh hon", "yeu hon", "mac ma", "dat qua",
-    "ben amd", "ben nvidia", "cua amd", "cua nvidia", "so voi", "ngan sach", "may mon", "con lai", "phan con lai", "bo sung", "thay doi", "tam ",
+    "ben amd", "ben intel", "ben nvidia", "cua amd", "cua intel", "cua nvidia",
+    "so voi", "ngan sach", "may mon", "con lai", "phan con lai", "bo sung", "thay doi", "tam ",
 )
 
 _VAGUE_STARTER_PHRASES: set[str] = {
@@ -179,11 +186,14 @@ def classify_domain(
 
     if has_active_context and not has_ood:
         fu_hits = [cue for cue in FOLLOWUP_CUES if cue in q_fold]
+        has_budget_or_spec_num = bool(
+            re.search(r"\b\d+(?:[.,]\d+)?\s*(?:trieu|tr|cu|k|gb|tb|w|hz|mm|inch)\b", q_fold)
+        )
         inherited = last_domain if last_domain in ("IN_DOMAIN_PC", "IN_DOMAIN_IOT") else "IN_DOMAIN_PC"
-        if fu_hits or len(q_fold.split()) <= 22:
+        if fu_hits or has_budget_or_spec_num:
             return DomainDecision(
                 "CONTEXTUAL_FOLLOWUP",
-                0.85 if fu_hits else 0.7,
+                0.85 if fu_hits else 0.72,
                 tuple(fu_hits[:6]),
                 f"inherited_{inherited}",
             )

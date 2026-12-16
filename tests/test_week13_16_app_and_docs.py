@@ -1963,6 +1963,24 @@ class TestGpuRankingSwapAmdCostSavingAndDeepMultiTurn(unittest.TestCase):
             gpu_part = svc.advisor.memory.get_state(sid).active_build["parts"]["GPU"]
             if gpu_part.price_source and "astral" in gpu_part.product_name.lower():
                 self.assertIn("astral", gpu_part.price_source["matched_product"].lower())
+
+            # 9. Replace explicitly named CPU with opposing platform ("Intel Core Ultra 9 285K thay thành bên amd đi")
+            svc.public_chat(query_text="đổi sang intel đi", session_id=sid)
+            self.assertEqual(svc.advisor.memory.get_state(sid).active_build["parts"]["CPU"].platform, "intel")
+            r_swap_named = svc.public_chat(query_text="Intel Core Ultra 9 285K thay thành bên amd đi", session_id=sid)
+            self.assertEqual(svc.advisor.memory.get_state(sid).active_build["parts"]["CPU"].platform, "amd")
+            self.assertIn("AMD", r_swap_named["answer"])
+
+            # 10. Strict OOD refusal even mid-session with an active PC build
+            for ood_q in ("nay trời mấy độ", "trời nay có mưa khongo", "bạn ăn cơm chưa", "hôm nay thứ mấy"):
+                r_ood = svc.public_chat(query_text=ood_q, session_id=sid)
+                self.assertEqual(r_ood.get("route_state"), "BLURRY_OR_IRRELEVANT")
+                self.assertEqual(r_ood.get("model_name"), "smart_ood_guard")
+                self.assertNotIn("25 độ", r_ood["answer"])
+
+            # 11. Casual Vietnamese no-display troubleshooting must hit hardware KB, never hallucinate
+            r_nodisp = svc.public_chat(query_text="máy cắm nguồn k hiện màn bị j vậy", session_id=sid)
+            self.assertIn("EZ Debug", r_nodisp["answer"])
         finally:
             svc.close()
 

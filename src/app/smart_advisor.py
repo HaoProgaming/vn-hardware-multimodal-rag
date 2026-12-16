@@ -3614,7 +3614,7 @@ class SmartHardwareAdvisor:
                 not mentions_gpu_slot
                 and (
                     re.search(
-                        r"\b(?:doi|chuyen|sang|qua|lay|dung|xai)\s+(?:sang\s+|qua\s+)?(?:nen tang\s+)?(?:con\s+)?(?:chip\s+|cpu\s+)?(?:amd|ryzen|intel|core)\b",
+                        r"\b(?:doi|thay|chuyen|sang|qua|lay|dung|xai)\s+(?:sang\s+|qua\s+|thanh\s+)?(?:ben\s+)?(?:nen tang\s+)?(?:con\s+)?(?:chip\s+|cpu\s+)?(?:amd|ryzen|intel|core)\b",
                         q_squash,
                     )
                     or re.search(
@@ -3700,9 +3700,28 @@ class SmartHardwareAdvisor:
                 and any(k in q_fold for k in ("du ", "du ko", "du khong", "co du", "du chay", "du tai", "sao ", "co on"))
             )
             if not is_psu_question and (want_modify or (new_budget is not None and "build" not in q_fold and len(q_fold.split()) <= 24)):
-                pref_plat = "amd" if ("amd" in q_fold or "ryzen" in q_fold or "x3d" in q_fold) else (
-                    "intel" if ("intel" in q_fold or "core" in q_fold) else ab.get("platform")
+                # Detect explicit "replace <old CPU> with AMD/Intel" phrasing (e.g. "Intel Core Ultra 9 285K thay thành bên amd đi")
+                m_plat_target = re.search(
+                    r"\b(?:thay|doi|chuyen)\s+(?:thanh|sang|qua)\s+(?:ben\s+)?(?:chip\s+|cpu\s+)?(amd|ryzen|intel|core)\b",
+                    q_squash,
                 )
+                if m_plat_target:
+                    pref_plat = "amd" if m_plat_target.group(1) in ("amd", "ryzen") else "intel"
+                else:
+                    pref_plat = "amd" if ("amd" in q_fold or "ryzen" in q_fold or "x3d" in q_fold) else (
+                        "intel" if ("intel" in q_fold or "core" in q_fold) else ab.get("platform")
+                    )
+                effective_build_query = query_text
+                if m_cpu_b and pref_plat:
+                    cpu_tok_f = _fold(m_cpu_b.group(0))
+                    cpu_tok_plat = "amd" if any(k in cpu_tok_f for k in ("ryzen", "amd", "threadripper", "athlon")) else "intel"
+                    if cpu_tok_plat != pref_plat or (m_plat_target is not None and m_cpu_b.start() < m_plat_target.start()):
+                        effective_build_query = re.sub(
+                            re.escape(m_cpu_b.group(0)),
+                            "",
+                            query_text,
+                            flags=re.IGNORECASE,
+                        ).strip() or f"đổi CPU sang {pref_plat.upper()}"
                 target_budget = new_budget if new_budget is not None else ab.get("budget_vnd")
                 owned = prior_owned | newly_owned
                 if drops_gpu:
@@ -3757,7 +3776,7 @@ class SmartHardwareAdvisor:
                     }
 
                 res = self._handle_pc_build(
-                    query_text=query_text,
+                    query_text=effective_build_query,
                     session_id=session_id,
                     mode=mode,
                     llm_callable=llm_callable,
@@ -7221,7 +7240,12 @@ class SmartHardwareAdvisor:
             dom_dec = DomainDecision("IN_DOMAIN_PC", 1.0, (), "explicit_pc_intent")
         weather_query = (
             dom_dec.domain != "IN_DOMAIN_IOT"
-            and bool(re.search(r"\b(?:thoi tiet|troi co mua|du bao mua|(?:hom nay|ngay mai|toi nay|mai)\b[^.!?]{0,60}\bco mua(?: khong| khg| ko)?)\b", q_fold_pre))
+            and bool(
+                re.search(
+                    r"\b(?:thoi tiet|du bao mua|troi(?:\s+(?:hom\s+nay|nay|ngay\s+mai|mai|toi\s+nay))?\s*(?:co\s+mua|may\s+do|bao\s+nhieu\s+do|nang\s+khong|lanh\s+khong)|(?:hom\s+nay|ngay\s+mai|toi\s+nay|nay|mai)\b[^.!?]{0,60}\b(?:co\s+mua|may\s+do|bao\s+nhieu\s+do))\b",
+                    q_fold_pre,
+                )
+            )
             and not (casual_purchase or basic or has_exact_sku or self._extract_series_mentions(query_text))
         )
         greeting = self.playbook.is_greeting_or_intro(query_text)
