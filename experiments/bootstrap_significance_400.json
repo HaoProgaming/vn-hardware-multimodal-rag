@@ -1,0 +1,62 @@
+{
+  "P_vs_B0": {
+    "factual_0_2": {
+      "diff": 1.65,
+      "ci95_lo": 1.585,
+      "ci95_hi": 1.7125,
+      "significant": true
+    },
+    "hallucination_rate": {
+      "diff": -0.925,
+      "ci95_lo": -0.95,
+      "ci95_hi": -0.8975,
+      "significant": true
+    },
+    "recall_at_4": {
+      "diff": 0.9343,
+      "ci95_lo": 0.9086,
+      "ci95_hi": 0.96,
+      "significant": true
+    }
+  },
+  "P_vs_B1": {
+    "factual_0_2": {
+      "diff": 0.7525,
+      "ci95_lo": 0.66,
+      "ci95_hi": 0.845,
+      "significant": true
+    },
+    "hallucination_rate": {
+      "diff": -0.1125,
+      "ci95_lo": -0.15,
+      "ci95_hi": -0.075,
+      "significant": true
+    },
+    "recall_at_4": {
+      "diff": 0.4943,
+      "ci95_lo": 0.4429,
+      "ci95_hi": 0.5457,
+      "significant": true
+    }
+  },
+  "P_vs_B2": {
+    "factual_0_2": {
+      "diff": 1.4425,
+      "ci95_lo": 1.365,
+      "ci95_hi": 1.5175,
+      "significant": true
+    },
+    "hallucination_rate": {
+      "diff": -0.83,
+      "ci95_lo": -0.865,
+      "ci95_hi": -0.7925,
+      "significant": true
+    },
+    "recall_at_4": {
+      "diff": 0.9343,
+      "ci95_lo": 0.9057,
+      "ci95_hi": 0.96,
+      "significant": true
+    }
+  }
+}

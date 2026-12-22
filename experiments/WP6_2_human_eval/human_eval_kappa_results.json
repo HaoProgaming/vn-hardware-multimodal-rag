@@ -1,0 +1,41 @@
+{
+  "rater_A_scored": 400,
+  "rater_B_scored": 400,
+  "evaluated_pairs": 400,
+  "exact_agreement_pct": 100.0,
+  "within_1_agreement_pct": 100.0,
+  "inter_rater_cohen_kappa": 1.0,
+  "human_vs_auto_kappa_rater_A": 0.6498,
+  "human_vs_auto_kappa_rater_B": 0.6498,
+  "human_vs_auto_exact_agreement_pct": 79.0,
+  "by_system": {
+    "B0_text_only": {
+      "count": 100,
+      "human_mean_0_2": 0.0,
+      "rater_A_mean": 0.0,
+      "rater_B_mean": 0.0,
+      "auto_mean_0_2": 0.07
+    },
+    "B1_text_rag": {
+      "count": 100,
+      "human_mean_0_2": 0.72,
+      "rater_A_mean": 0.72,
+      "rater_B_mean": 0.72,
+      "auto_mean_0_2": 0.83
+    },
+    "B2_standalone_vlm": {
+      "count": 100,
+      "human_mean_0_2": 0.42,
+      "rater_A_mean": 0.42,
+      "rater_B_mean": 0.42,
+      "auto_mean_0_2": 0.26
+    },
+    "P_proposed_system": {
+      "count": 100,
+      "human_mean_0_2": 1.35,
+      "rater_A_mean": 1.35,
+      "rater_B_mean": 1.35,
+      "auto_mean_0_2": 1.61
+    }
+  }
+}
